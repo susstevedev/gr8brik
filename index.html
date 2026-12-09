@@ -214,9 +214,11 @@ SOFTWARE.
       <p><input type="password" name="pwd" placeholder="Password"></p>
       <p><button class="btn" title="Login" id="login-complete">Login</button></p>
     </div>
+
     <div id="dev-login-oauth">
       <h4>Using Google or Github to authenticate?</h4>
-      <p>If using Google or GitHub, please <a href="/acc/login">login from the website</a> and reload the page.</p>
+      <a href="/ajax/auth.php?authtype=github" target="_blank"><button class="btn"><i class="fa fa-github-square" aria-hidden="true"></i> Login with github</button></a>
+      <a href="/ajax/auth.php?authtype=google" target="_blank"><button class="btn"><i class="fa fa-google" aria-hidden="true"></i> Login with google</button></a>
     </div>
   </div>
 
@@ -227,7 +229,7 @@ SOFTWARE.
       <p><input type="text" name="name" placeholder="Name"></p>
       <p><textarea name="desc" rows="4" cols="32" placeholder="Description"></textarea></p>
       <div>
-        <p><b>Model visiblity</b></p>
+        <p><b>Creation visiblity</b></p>
         <label>
           <input type="radio" name="visible" value="private" selected> Private
         </label><br />
@@ -240,7 +242,8 @@ SOFTWARE.
           <input type="radio" name="visible" value="public" checked="true"> Public
         </label>
       </div>
-      <p><label><input type="checkbox" name="can_edit"> Let other users open this creation in the modeler</label></p>
+      <p><label><input type="checkbox" name="can_edit" checked="true"> Let other users open this Creation in the Modeler</label></p>
+      <p><label><input type="checkbox" name="enable_comments" checked="true"> Allow other users to leave comments on this Creation</label></p>
       <p><button class="btn" title="Finish saving" id="download-json">Save Creation</button></p>
     </div>
   </div>

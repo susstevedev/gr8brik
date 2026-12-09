@@ -81,7 +81,13 @@ let start_url = null, gh_base_url = null, DEFAULT_TITLE = null, show_import_anim
 window.version = null, window.scenegraph = null, window.currentUser = null, window.debug = false;
 
 //settings.js is supposed to do this but whatever #okay
-let appConfig = window.metadata ?? {};
+let appConfig = metadata ?? {};
+
+const GlobalStatuses = Object.freeze({
+    EDIT: 'edit',
+    VIEW: 'view',
+    TEXTUREEDIT: 'texturedit'
+});
 
 window.version = appConfig.version;
 window.debug = appConfig.debug;
@@ -91,7 +97,7 @@ ldraw_path = appConfig.ldraw.parts_path;
 ldraw_icon_path = appConfig.ldraw.icon_path;
 DEFAULT_TITLE = `Modeler - ${appConfig.name}`;
 
-window.CURRENT_APP = 'modeler';
+window.AppStatus = GlobalStatuses.EDIT;
 console.info('Gr8brik ' + window.version);
 
 // debug only
@@ -279,17 +285,18 @@ document.getElementById("download-json").addEventListener("click", function () {
         }
 
         let params = new URLSearchParams(window.location.search);
-        let build_id = params.get("build_id");
+        let build_id = params.get("creId");
 
         const name = document.querySelector("#save-popup input[name='name']").value.trim();
         const desc = document.querySelector("#save-popup textarea[name='desc']").value.trim();
         const visible = document.querySelector('input[name="visible"]:checked');
         const can_edit = document.querySelector('input[name="can_edit"]').checked;
+        const enable_comments = document.querySelector('input[name="enable_comments"]').checked;
         const screenshot = capture(scene, camera, THREE);
 
         this.innerHTML = `<i class="fa fa-spinner fa-spin" aria-hidden="true"></i>`;
 
-        fetch(start_url + "/ajax/build.php", {
+        fetch(start_url + "/ajax/v2/creations", {
             method: "POST",
             credentials: 'include',
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -301,14 +308,15 @@ document.getElementById("download-json").addEventListener("click", function () {
                 desc,
                 screenshot,
                 visibility: visible.value,
-                can_edit: can_edit,
+                can_edit,
+                enable_comments,
             })
         })
             .then(res => res.json())
             .then(response => {
                 if (response.success) {
                     this.innerText = "Save Creation as a copy";
-                    params.set("build_id", response.creation.id);
+                    params.set("creId", response.creation.id);
                     window.history.pushState(null, '', window.location.pathname + '?' + params.toString());
 
                     //save model success
@@ -316,7 +324,7 @@ document.getElementById("download-json").addEventListener("click", function () {
                     document.querySelector("#save-popup").style.display = "none";
                     document.querySelector("#just-have-saved-popup").style.display = "block";
                     document.querySelector("#just-have-saved-popup #name").innerText = response.creation.name;
-                    document.querySelector("#just-have-saved-popup #success-message").innerText = response.success;
+                    document.querySelector("#just-have-saved-popup #success-message").innerText = response.message;
 
                     if(response.creation.visibility !== 'private') {
                         document.querySelector("#just-have-saved-popup #link-share").innerText = start_url + response.creation.url;
@@ -352,7 +360,7 @@ document.getElementById("download-json").addEventListener("click", function () {
 
 //login
 document.getElementById("login-complete").addEventListener("click", function () {
-    const _UserAuth = new UserAuth();
+    const _UserAuth = new UserAuth(start_url);
 
     if (_UserAuth.is_logged_in()) {
         return;
@@ -404,7 +412,7 @@ document.getElementById("import-finish").addEventListener("click", function () {
     const format = document.getElementById("import-format").value;
     const checkbox = document.querySelector('#import-popup-form [name="open"]');
     let open_creation = false;
-    let cloud = new fromCloud(start_url);
+    let cloud = new fromCloud(start_url, _UserAuth);
 
     if (checkbox.checked) {
         open_creation = true;
@@ -452,7 +460,6 @@ document.getElementById("export-finish").addEventListener("click", function () {
         selector.clearSelection();
     }
 
-    const format = document.getElementById("export-format").value;
     const jszip = new JSZip();
     selectedExport = document.getElementById("export-format").value;
     let exportclass = new ModelExports(scene, start_url, THREE, jszip, camera);
@@ -644,81 +651,48 @@ document.getElementById("cre-import-legacy").addEventListener("change", function
 });
 
 function loadJSONFromCloud(model, open = true) {
-    fetch(start_url + `/ajax/build?buildId=${model}&fetch=true`, {
-        credentials: 'include',
-    })
-    .then(res => res.text())
-    .then(data => {
-        try {
-            data = JSON.parse(data);
-        } catch (error) {
-            tooltip('Could not parse as JSON');
-            console.error(error);
-            return;
-        }
+    try {
+        fetch(`${start_url}/ajax/creationFile?queryFile=true&id=${model}`, {
+            credentials: "include",
+            method: "GET"
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data === null) {
+                tooltip('Empty creation');
+                return;
+            }
 
-        if (data === null) {
-            tooltip('Empty response');
-            return;
-        }
+            if (data) {
+                tooltip(`Importing creation ${data.name}`);
 
-        if (data.error) {
-            tooltip(data.error + ' ' + data.message);
-            return;
-        }
+                let params = new URLSearchParams(window.location.search);
+                let modelLegacy = data.legacy;
 
-        if(data.can_edit != 1) {
-            tooltip('You are not allowed to edit this creation. Please contact the creator via direct messages.');
-            return;
-        }
-
-        if(data.is_removed != 0) {
-            tooltip('Creation has been removed by an admin.');
-            return;
-        }
-
-        let modelLegacy = data.legacy;
-        tooltip('Importing creation "' + data.name + '"');
-
-        try {
-            fetch(start_url + `/ajax/creationFile`, {
-                credentials: "include",
-                method: "POST",
-                body: JSON.stringify({'iwantthejsonbruh': true, 'creID': model, 'viewer': null}),
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data === null) {
-                    tooltip('Empty creation');
-                    return;
-                }
-
-                if (data) {
-                    if(open === true) {
-                        wipe_scene();
-                        params.set("build_id", model);
-                        window.history.pushState(null, '', window.location.pathname + '?' + params.toString());
-                        if(data.camera) {
-                            if(data.camera.x && data.camera.y && data.camera.z) {
-                                camera.position.x = data.camera.x || 250;
-                                camera.position.y = data.camera.y || 250;
-                                camera.position.z = data.camera.z || 250;
-                            }
+                if(open === true) {
+                    wipe_scene();
+                    params.set("creId", model);
+                    window.history.pushState(null, '', window.location.pathname + '?' + params.toString());
+                    if(data.camera) {
+                        if(data.camera.x && data.camera.y && data.camera.z) {
+                            camera.position.x = data.camera.x || 250;
+                            camera.position.y = data.camera.y || 250;
+                            camera.position.z = data.camera.z || 250;
                         }
                     }
-
-                    if(modelLegacy) {
-                        loadLegacyJSON(data);
-                    } else {
-                        loadSceneFromJSON(data);
-                    }
                 }
-            });
-        } catch(error) {
-            tooltip('No creation URL was found in model JSON');
-            return;
-        }
-    });
+
+                if(modelLegacy) {
+                    loadLegacyJSON(data);
+                } else {
+                    loadSceneFromJSON(data);
+                }
+            }
+        });
+    } catch(error) {
+        tooltip(error);
+        return;
+    }
 };
 
 document.getElementById("cre-import-gr8z").addEventListener("change", function (event) {
@@ -1583,14 +1557,14 @@ function SetManager() {
 
 function initUrls() {
     let params = new URLSearchParams(window.location.search);
-    let build_id = params.get("build_id");
+    let creId = params.get("creId");
 
-    if (build_id !== undefined && build_id !== null) {
-        loadJSONFromCloud(build_id, true);
+    if (creId !== undefined && creId !== null) {
+        loadJSONFromCloud(creId, true);
     }
 
     if(params.get("my_creations") !== undefined && params.get("my_creations") === 'true') {
-        let cloud = new fromCloud(start_url);
+        let cloud = new fromCloud(start_url, _UserAuth);
         let page = false;
         let open = false;
 
@@ -1850,8 +1824,8 @@ function update_selected_map(obj) {
     obj.traverse((child) => {
         if (child.isMesh && child.material && child.userData && child.userData?.ldraw) {
 
-            if (child.userData.main_mat_name !== undefined) {
-                targetIdx = child.userData.main_mat_index;
+            if (child.userData.mainMat !== undefined) {
+                targetIdx = child.userData.mainMat.index;
             } else {
                 targetIdx = 0;
             }
@@ -1905,8 +1879,8 @@ function changeBlockColor(color) {
                         return;
                     }
                 } else {
-                    if (child.userData.main_mat_name !== undefined) {
-                        targetIdx = child.userData.main_mat_index;
+                    if (child.userData.mainMat !== undefined) {
+                        targetIdx = child.userData.mainMat.index;
                     } else {
                         targetIdx = 0;
                     }
@@ -2073,7 +2047,7 @@ document.getElementById('user-creations-wrapper').addEventListener('click', func
 });
 
 document.getElementById('user-creations-foward-button').addEventListener('click', function(event) {
-    let cloud = new fromCloud(start_url);
+    let cloud = new fromCloud(start_url, _UserAuth);
     let btn = document.getElementById('user-creations-foward-button');
 
     let open_model = parseInt(btn.getAttribute('data-doopen'));
@@ -2179,7 +2153,7 @@ class Decalify {
 
         this.popup_toggle();
         tooltip('You can now ajust the texture on the object');
-        window.CURRENT_APP = 'texture';
+        window.AppStatus = GlobalStatuses.TEXTUREEDIT;
 
         const helperGeo = new THREE.BoxGeometry(this.size.x, this.size.y, this.size.z);
         const helperMat = new THREE.MeshBasicMaterial({
@@ -2295,7 +2269,7 @@ class Decalify {
 
         let obj_color = null;
         if(obj?.material && Array.isArray(obj.material)) {
-            let main_mat_index = obj?.userData?.main_mat_index || 1;
+            let main_mat_index = obj?.userData?.mainMat?.index || 1;
             obj_color = obj.material[main_mat_index].userData.colorcode || 4;
         } else if(obj?.material && obj?.material?.userData && obj?.material?.userData?.colorcode) {
             obj_color = obj.material.userData.colorcode || 4;
@@ -2469,7 +2443,7 @@ class Decalify {
 
         this.activeDecalMesh = null;
         this.activeTexture = null;
-        window.CURRENT_APP = 'modeler';
+        window.AppStatus = GlobalStatuses.EDIT;
     }
 
     prep(group) {
@@ -2672,69 +2646,57 @@ class PartManager {
 
                 // main color uuid, for minifig textures
                 if (Array.isArray(child.material)) {
-                    child.material.forEach((mat) => {
-                        var index = child.material.map(function (mmap) { return mmap.uuid; }).indexOf(mat.uuid);
+                    child.material.forEach((mat, index) => {
+                        var clonedMat = mat.clone();
 
-                        child.material[index] = mat.clone();
-                        child.material[index].needsUpdate = true;
-
-                        mat.name = child.material[index].name + '_' + makeid(5);
+                        clonedMat.name = child.material[index].name + '_' + makeid(5);
+                        clonedMat.needsUpdate = true;
+                        child.material[index] = clonedMat;
 
                         if (mat.name.includes("Main_Colour")) {
-                            child.userData.main_mat_uuid = mat.uuid;
-                            child.userData.main_mat_name = mat.name;
-                            child.userData.main_mat_index = index;
+                            child.userData.mainMat = {
+                                name: clonedMat.name,
+                                index: index,
+                            };
                         }
 
-                        if (partMat) {
-                            if (Array.isArray(partMat)) {
-                                let match = partMat.find(m => m.id === index);
+                        let targetCode = String(clonedMat?.userData?.code || 15);
 
-                                if (match?.colorcode) {
-                                    let new_material = this.createMaterial(String(match.colorcode));
-
-                                    if(new_material) {
-                                        this.assignMat(child, new_material, index);
-                                    } else {
-                                        let new_material = this.createMaterial('15');
-                                        this.assignMat(child, new_material, index);
-                                    }
-                                } else {
-                                    if(child.userData.main_mat_index) {
-                                        let new_material = this.createMaterial('15');
-                                        this.assignMat(child, new_material, child.userData.main_mat_index);
-                                    }
-                                }
+                        if (partMat && Array.isArray(partMat)) {
+                            let match = partMat.find(m => m.id === index);
+                            if (match?.colorcode) {
+                                targetCode = String(match.colorcode);
                             }
                         }
+
+                        let new_material = this.createMaterial(targetCode) || this.createMaterial('15');
+                        this.assignMat(child, new_material, index);
                     });
                 }
             }
 
             if (child.material && child.isMesh && !child.material.map && !child.isLineSegments) {
-                if (partMat) {
-                    if (Array.isArray(partMat)) {
-                        partMat.forEach(mat => {
-                            if(mat.textureID) {
-                                fetch(start_url + '/ajax/custompartsv2?fetch=true&id=' + mat.textureID, {
-                                    method: "GET",
-                                    credentials: "include",
-                                })
-                                .then(res => res.json())
-                                .then(res => this.loadDecal(res, child))
-                                .catch(err => {
-                                    tooltip("An unknown error occurred.");
-                                    console.error(err);
-                                    return false;
-                                });
-                            }
-                        });
-                    }
+                if (partMat && Array.isArray(partMat)) {
+                    partMat.forEach(mat => {
+                        if(mat.textureID) {
+                            fetch(start_url + '/ajax/custompartsv2?fetch=true&id=' + mat.textureID, {
+                                method: "GET",
+                                credentials: "include",
+                            })
+                            .then(res => res.json())
+                            .then(res => this.loadDecal(res, child))
+                            .catch(err => {
+                                tooltip("An unknown error occurred.");
+                                console.error(err);
+                                return false;
+                            });
+                        }
+                    });
                 }
             }
 
             child.userData.id = child.uuid;
-            child.userData.original_mat = child.material;
+            child.userData.ogmat = child.material;
         });
 
         let lines = [];
@@ -2791,15 +2753,15 @@ class PartManager {
 
     assignMat(child, new_material, index) {
         Object.assign(child.material[index], new_material);
-        child.material[index].userData.colorcode = partMat?.colorcode;
+        child.material[index].userData.colorcode = new_material?.userData?.colorcode;
 
         child.traverse((o) => {
             if (o.isLineSegments && o.material && !Array.isArray(o.material) && o.material?.color) {
-                o.material.color.set(custommaterial.userData.edgecolor); 
+                o.material.color.set(new_material.userData.edgecolor); 
             } else if(o.isLineSegments && o.material && Array.isArray(o.material)) {
                 o.material.forEach(mat => {
                     if(mat?.color) {
-                        mat.color.set(custommaterial.userData.edgecolor);
+                        mat.color.set(new_material.userData.edgecolor);
                     }
                 });
             }
@@ -2862,7 +2824,7 @@ class PartManager {
             if(recolor === true) {
                 let obj_color = String(decal.part.color);
                 if(obj?.material && Array.isArray(obj.material)) {
-                    let main_mat_index = obj?.userData?.main_mat_index || 1;
+                    let main_mat_index = obj?.userData?.mainMat?.index || 1;
                     obj.material = this.createMaterial(obj_color);
                     obj.material[main_mat_index].userData.colorcode = obj_color;
                 } else if(obj?.material && obj?.material?.userData && obj?.material?.userData?.colorcode) {
@@ -2910,6 +2872,7 @@ class PartManager {
         const colorMap = new Map(ldrawColors.map(c => [String(c.code), c]));
         const colorMatch = colorMap.get(partColor);
 
+        const materialName = colorMatch?.name || partColor;
         const materialType = colorMatch?.type || 'solid';
         const materialColor = colorMatch?.hex || '#ffffff';
         const materialEdge = colorMatch?.edge || '#000000';
@@ -2982,7 +2945,7 @@ class PartManager {
         let material = new THREE.MeshPhysicalMaterial(params);
         material.userData.colorcode = partColor;
         material.userData.edgecolor = materialEdge;
-        material.name = partColor;
+        material.name = materialName;
         return material;
     }
 
@@ -3244,7 +3207,8 @@ function generateSceneJSON(legacy = false) {
             'y': Math.round(camera.position.y),
             'z': Math.round(camera.position.z)
         },
-        blocks: []
+        blocks: [],
+        globalMaterials: [],
     };
 
     scene.traverse(function (child) {
@@ -3265,7 +3229,6 @@ function generateSceneJSON(legacy = false) {
             let mesh_color;
             let mesh_opacity;
             let mat_opacity;
-            let mesh_texture;
             let mesh_texturedata;
 
             if (Array.isArray(mesh_child.material)) {
@@ -3274,7 +3237,7 @@ function generateSceneJSON(legacy = false) {
                 mesh_color = mesh_child.material[1].color.getHexString().toLowerCase();
 
                 if (mesh_child.material[1].transparent) {
-                    let opa_num = mesh_child[1]?.material?.opacity || 1.0;
+                    let opa_num = mesh_child?.material[1]?.opacity || 1.0;
                     mesh_opacity = +opa_num.toFixed(2);
                 }
 
@@ -3289,14 +3252,17 @@ function generateSceneJSON(legacy = false) {
 
                     const materialData = {
                         id: LAYER_INDEX,
+                        array: true,
                         name: mat.name,
                         obj: mesh_child.userData.id || mesh_child.uuid,
-                        colorcode: mat.userData.colorcode,
+                        colorcode: mat.userData.colorcode || 0,
                         textureID: mesh_child.userData.textureID || null,
                         textureObj: mesh_child.userData.textureObj?.part || null,
                         opacity: mat_opacity,
                     }
+
                     materials.push(materialData);
+                    sceneData.globalMaterials.push(materialData);
                     LAYER_INDEX += 1;
                 });
             } else {
@@ -3314,6 +3280,7 @@ function generateSceneJSON(legacy = false) {
 
                 const materialData = {
                     id: mesh_child.userData.id || mesh_child.uuid,
+                    array: false,
                     name: mesh_child.material.name,
                     obj: mesh_child.userData.id || mesh_child.uuid,
                     colorcode: mesh_child.material.userData.colorcode || 0,
@@ -3321,7 +3288,9 @@ function generateSceneJSON(legacy = false) {
                     textureObj: mesh_child.userData.textureObj?.part || null,
                     opacity: mesh_opacity,
                 }
+
                 materials.push(materialData);
+                sceneData.globalMaterials.push(materialData);
             }
 
             const blockData = {
@@ -3533,7 +3502,7 @@ window.addEventListener('pointerdown', function (event) {
     let container = document.querySelector(".scene");
     const rect = container.getBoundingClientRect();
 
-    if(window.CURRENT_APP === 'texture') {
+    if(window.AppStatus === GlobalStatuses.TEXTUREEDIT) {
         selector.clearSelection();
         return;
     }
@@ -3776,7 +3745,7 @@ function onWindowResize() {
 }
 
 function moveBlock(mode) {
-    if(window.CURRENT_APP === 'texture') {
+    if(window.AppStatus === GlobalStatuses.TEXTUREEDIT) {
         return;
     }
 

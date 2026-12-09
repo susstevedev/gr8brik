@@ -149,10 +149,11 @@ class UserAuth {
 }
 
 class fromCloud {
-    constructor(start_url) {
+    constructor(start_url, UserAuth) {
         this.URL = start_url;
+        this._UserAuth = UserAuth;
         this.SERVER_CODES = {
-            'NO_LOGIN': 'Please sign in to continue',
+            'NO_LOGIN': 'Please login to view your creations',
             'QUERY_NO_CREATIONS': 'No creations found',
             'ACC_NO_CREATIONS': 'You don\'t have any creations yet',
             'CREATION_404': 'Creation not found',
@@ -161,12 +162,12 @@ class fromCloud {
     }
 
     get_user_creations(open_model = true, page = 1) {
-        if(!_UserAuth.is_logged_in()) {
-            tooltip(this.SERVER_CODES['NO_LOGIN'] || 'Please login to import models from your account');
+        if(!this._UserAuth.is_logged_in()) {
+            tooltip(this.SERVER_CODES['NO_LOGIN']);
             return;
         }
 
-        const you = _UserAuth.get_current_user().username ?? 'you';
+        const you = this._UserAuth.get_current_user().username ?? 'you';
         const popup = document.getElementById('user-creations-popup');
         const container = document.getElementById('user-creations-wrapper');
         const nextbutton = document.getElementById('user-creations-foward-button');
