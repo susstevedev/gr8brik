@@ -11,4 +11,4 @@ await fetch('metadata.json')
     })
     .catch(error => console.error(error));
 
-export default metadata;
+export { metadata };

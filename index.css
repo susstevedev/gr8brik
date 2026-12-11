@@ -100,37 +100,35 @@ kbd {
   cursor: pointer;
 }
 
+#left-container-parent {
+	display: flex;
+	gap: 2px;
+	position: fixed;
+	left: 0;
+	top: 0;
+	width: 20%;
+	height: 100%;
+	transition: all 0.2s ease-in-out;
+}
+
 #left-container .sub {
 	font-size: 15px !important;
 }
 
 #left-container {
   display: block;
+  position: relative;
   pointer-events: auto;
-  position: fixed;
-  left: 0;
-  top: 0;
-  width: 20%;
-  height: 100%;
   background: var(--ui-color);
   color: var(--ui-text-color);
   font-size: 20px;
   padding: 5px;
   border: 2px rgba(0, 0, 0, 0.16) solid;
   overflow-y: scroll;
-  transition: all 0.2s ease-in-out;
-
-  label[for="trans-block"] {
-    display: none;
-  }
-
-  input[id="trans-block"] {
-    display: none;
-  }
 }
 
 #left-container.inactive {
-  left: -999px;
+  display: none;
 }
 
 #color-picker {
@@ -152,7 +150,7 @@ kbd {
   display: none;
 	border: 1px solid #d3d3d3;
 	border-radius: 2px;
-	grid-template-columns: auto auto auto auto auto auto;
+	grid-template-columns: auto auto auto auto auto;
 }
 
 .color-picker-color {
@@ -446,6 +444,15 @@ kbd {
   border-radius: 10px;
 }
 
+.form-error {
+  display: none;
+  background-color: #f44336;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px #e91e63 solid;
+  color: #fff;
+}
+
 #nav-wheel {
   position: fixed;
   bottom: 25%;
@@ -702,8 +709,7 @@ kbd {
 }
 
 #left-container-toggle {
-  position: absolute;
-  left: 21%;
+  position: relative;
   top: 20%;
   width: 40px;
   height: 55px;
@@ -726,7 +732,7 @@ kbd {
 }
 
 #left-container-toggle.active {
-  left: 1%;
+  left: 1px;
 }
 
 #logo-img {
@@ -827,20 +833,27 @@ kbd {
   display: none;
 }
 
-#search-parts,
+#search-parts {
+  border: 1px solid #000;
+  border-radius: 4px;
+  padding: 4px;
+  width: 75%;
+  height: 30px;
+}
+
 .ui-popup-contain input[type=password],
 .ui-popup-contain input[type=text] {
-  border: 1px solid #000;
-  border-radius: 2px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 5px;
   width: 75%;
   height: 30px;
 }
 
 #save-popup textarea {
-  border: 1px solid #000;
-  border-radius: 2px;
-  outline: 0;
-  padding: 5px 5px 5px 5px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 10px;
 }
 
 #preloaded-logo {
@@ -1009,7 +1022,6 @@ kbd {
 
 @media (max-width: 768px) {
   #left-container {
-    left: -999px;
     top: 0;
     height: 100%;
     padding: 10px;
@@ -1031,4 +1043,24 @@ kbd {
     width: 100%;
     height: 100%;
   }
+  
+  .menu-main {
+	  left: 60px !important;
+  }
+  
+  .menu-item .text {
+	  display: none;
+  }
+  
+  #link-home .tag {
+	  display: none;
+  }
+  
+  #link-home a span {
+	  display: none;
+  }
+ 
+  #color-picker-list {
+	  grid-template-columns: auto auto auto;
+	}
 }

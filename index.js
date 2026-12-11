@@ -42,52 +42,36 @@ window.addEventListener('beforeunload', function (e) {
 });
 
 // new imports
-import * as THREE_NS from 'three';
-
-import { WebGPURenderer } from 'three/webgpu'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { LDrawLoader } from 'three/addons/loaders/LDrawLoader.js';
-import { LDrawConditionalLineMaterial } from 'three/addons/materials/LDrawConditionalLineMaterial.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
-import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
-
-import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import Stats from 'three/addons/libs/stats.module.js';
-
-import metadata from "./modules/metadata.js";
+import { Experience, THREE, SetManager } from "./modules/appInit.js";
+import { updateSceneData } from "./modules/updatescenedata.js";
+import { applyTransparent, applyHdri } from "./modules/uiExports.js";
+import { metadata } from "./modules/metadata.js";
+import { AppStatus } from "./modules/appStatus.js";
 import { tooltip, tooltipAlert } from './modules/tooltip.js';
 import { settings, defaults, readSettings, saveSettings, setDefaultSettings, clearSettings, validateSettings, mergeConfig } from "./settings.js";
 import { ldrawColors, picker, setColor, getColor, updatecolorelement } from "./color.js";
 import { filter_objects_peices, clone_mesh_clean, makeid, capture, isDark, getCookie } from './modules/objectutils.js';
 import { ModelExports } from './modules/exportcreation.js';
+import { Decalify } from './modules/decalify.js';
 import { stateHistoryManager } from './modules/statehistory.js';
 import { search_display_partui } from './modules/displayparts.js';
 import { SceneGraph } from './modules/scenegraph.js';
 import { grid_lines, imagePlane, planeTexture, GridClass, snapToGrid } from './modules/grid.js';
 import { UserAuth, fromCloud } from './modules/userauth.js';
-
-let THREE_LD = { OrbitControls: OrbitControls, TransformControls: TransformControls, LDrawLoader: LDrawLoader, GLTFExporter: GLTFExporter, OBJExporter: OBJExporter, HDRLoader: HDRLoader, RGBELoader: HDRLoader, OBJExporter, OBJExporter };
-let THREE = { ...THREE_NS, ...THREE_LD }
+import { autosave, read_autosave, clear_autosave } from "./modules/autosave.js";
+import { deletePart, getPartByUUID } from './modules/partMutations.js';
 
 window.metadata = metadata, window.settings = settings, window.defaults = defaults;
 
 // globals
-let container = null, stats = null, animationFrameId = null, camera = null, scene = null, renderer = null, controls = null, transformControls = null, directional_lighting = null, ambient_lighting = null, ldraw_loader = null, loading_manager = null, mouse = null, raycaster = null, partMat = null, partMatrixWorld = null, partRotation = null, partPosition = null, selectedObject = null, multiSelectedObject = null, selectionGroup = null, selectedMap = null, selectedExport = null;
+let animationFrameId = null, camera = null, scene = null, renderer = null, controls = null, transformControls = null, directional_lighting = null, ambient_lighting = null, ldraw_loader = null, loading_manager = null, partMat = null, partMatrixWorld = null, partRotation = null, partPosition = null, selectedObject = null, multiSelectedObject = null, selectionGroup = null, selectedMap = null, selectedExport = null;
 
 let start_url = null, gh_base_url = null, DEFAULT_TITLE = null, show_import_animation = true, ldraw_path = null, ldraw_icon_path = null, blockGroups = [];
-window.version = null, window.scenegraph = null, window.currentUser = null, window.debug = false;
+window.version = null, window.scenegraph = null, window.currentUser = null, window.debug = false, window.blockGroups = blockGroups;
 
 //settings.js is supposed to do this but whatever #okay
 let appConfig = metadata ?? {};
-
-const GlobalStatuses = Object.freeze({
-    EDIT: 'edit',
-    VIEW: 'view',
-    TEXTUREEDIT: 'texturedit'
-});
+mergeConfig(window.settings, window.defaults);
 
 window.version = appConfig.version;
 window.debug = appConfig.debug;
@@ -97,17 +81,16 @@ ldraw_path = appConfig.ldraw.parts_path;
 ldraw_icon_path = appConfig.ldraw.icon_path;
 DEFAULT_TITLE = `Modeler - ${appConfig.name}`;
 
-window.AppStatus = GlobalStatuses.EDIT;
+AppStatus.set(AppStatus.EDIT);
 console.info('Gr8brik ' + window.version);
-
-// debug only
-start_url = 'http://localhost:3000';
 
 // user login functions
 window._UserAuth = new UserAuth(start_url);
 await _UserAuth.login();
 _UserAuth.getWarnStatus();
 window.currentUser = _UserAuth.currentUserObj;
+
+window.GlobalEnv = new Experience();
 
 let displayed_parts = [];
 let cached_parts = {};
@@ -217,14 +200,16 @@ document.getElementById("search-submit").addEventListener("click", function (eve
 
 // add a new part
 document.getElementById("select-block").addEventListener("click", function (e) {
-    const span = e.target.closest("span");
+    if(AppStatus.get() !== AppStatus.EDIT) {
+        return;
+    }
 
+    const span = e.target.closest("span");
     if (!span) {
         return;
     }
 
     const selectedPart = span.getAttribute("value");
-
     if (!selectedPart) {
         return;
     }
@@ -254,7 +239,7 @@ document.getElementById("select-block").addEventListener("click", function (e) {
 document.querySelector("#block-list").addEventListener("click", function (e) {
     if (e.target.matches(".scene-block-item")) {
         const id = e.target.getAttribute("data-id");
-        const obj = scene.getObjectByProperty('uuid', id);
+        const obj = GlobalEnv.scene.getObjectByProperty('uuid', id);
 
         if (obj) {
             selector.selectObject(obj);
@@ -270,7 +255,7 @@ document.getElementById("download-json").addEventListener("click", function () {
     }
 
     if (selectedObject) {
-        transformControls.detach(selectedObject);
+        GlobalEnv.transformControls.detach(selectedObject);
         selectedObject = null;
     }
 
@@ -292,7 +277,7 @@ document.getElementById("download-json").addEventListener("click", function () {
         const visible = document.querySelector('input[name="visible"]:checked');
         const can_edit = document.querySelector('input[name="can_edit"]').checked;
         const enable_comments = document.querySelector('input[name="enable_comments"]').checked;
-        const screenshot = capture(scene, camera, THREE);
+        const screenshot = capture(GlobalEnv.scene, GlobalEnv.camera, THREE);
 
         this.innerHTML = `<i class="fa fa-spinner fa-spin" aria-hidden="true"></i>`;
 
@@ -337,20 +322,15 @@ document.getElementById("download-json").addEventListener("click", function () {
                     document.querySelector("#just-have-saved-popup #link-edit").href = start_url + response.creation.url_edit;
                     document.querySelector("#just-have-saved-popup #link-profile").href = start_url + "/user/" + response.user.id;
                 } else if (response.error) {
-                    tooltip(response.error);
                     console.error(response.error);
+                    document.querySelector("#save-popup .form-error").style.display = 'block';
+                    document.querySelector("#save-popup .form-error").innerHTML = response.error;
                     this.innerText = "Save Creation";
                 }
             })
             .catch(async err => {
-                try {
-                    const res = await err.response.json();
-                    tooltip(res.error);
-                } catch {
-                    tooltip("An unknown error occurred.");
-                }
-
                 console.log(err);
+                tooltip(err);
                 this.innerText = "Save Creation";
             });
     } else {
@@ -462,7 +442,7 @@ document.getElementById("export-finish").addEventListener("click", function () {
 
     const jszip = new JSZip();
     selectedExport = document.getElementById("export-format").value;
-    let exportclass = new ModelExports(scene, start_url, THREE, jszip, camera);
+    let exportclass = new ModelExports(GlobalEnv.scene, start_url, THREE, jszip, GlobalEnv.camera);
 
     switch (selectedExport) {
         case "three":
@@ -505,21 +485,6 @@ document.getElementById("clear-scene").addEventListener("click", function () {
     };
 });
 
-// Transparency
-document.getElementById("trans-block").addEventListener("click", function () {
-    if (this.checked) {
-        selectedObject.material.transparent = true;
-        selectedObject.material.opacity = 0.5;
-        selectedObject.material.needsUpdate = true;
-        updateSceneData();
-    } else if (!this.checked) {
-        selectedObject.material.opacity = 1;
-        selectedObject.material.transparent = false;
-        selectedObject.material.needsUpdate = true;
-        updateSceneData();
-    }
-});
-
 document.getElementById("clear_autosave").addEventListener("click", function () {
     clear_autosave();
 });
@@ -533,7 +498,7 @@ document.querySelectorAll(".read_autosave").forEach(elm => {
 document.getElementById("duplicate-part").addEventListener("click", function () {
     if (multiSelectedObject) {
         let obj = duplicatePart();
-        scene.add(obj);
+        GlobalEnv.scene.add(obj);
         statehistory.saveState();
     }
 });
@@ -550,11 +515,11 @@ document.getElementById("selected-map").addEventListener("input", function () {
 });
 
 document.getElementById("delete-block").addEventListener("click", function () {
-    deleteBlock(getPartByUUID());
+    deletePart(getPartByUUID());
 });
 
 document.getElementById("takeScreenshot").addEventListener("click", function () {
-    let url = capture(scene, camera, THREE);
+    let url = capture(GlobalEnv.scene, GlobalEnv.camera, THREE);
     let date = new Date();
     let a = document.createElement("a");
 
@@ -591,9 +556,9 @@ document.querySelectorAll('.nav-arrow').forEach(btn => {
 function setcamangle(anglehor, anglever) {
     let target = controls.target;
 
-    let dx = camera.position.x - target.x;
-    let dy = camera.position.y - target.y;
-    let dz = camera.position.z - target.z;
+    let dx = GlobalEnv.camera.position.x - target.x;
+    let dy = GlobalEnv.camera.position.y - target.y;
+    let dz = GlobalEnv.camera.position.z - target.z;
 
     let radius = Math.sqrt(dx * dx + dy * dy + dz * dz);
     let clampedpolar = Math.max(0.01, Math.min(Math.PI - 0.01, anglever));
@@ -602,7 +567,7 @@ function setcamangle(anglehor, anglever) {
     let ny = target.y + radius * Math.cos(clampedpolar);
     let nz = target.z + radius * Math.sin(clampedpolar) * Math.cos(anglehor);
 
-    camera.position.set(nx, ny, nz);
+    GlobalEnv.camera.position.set(nx, ny, nz);
     controls.update();
 }
 
@@ -752,11 +717,11 @@ document.getElementById("cre-import-ldr").addEventListener("change", function (e
                     document.getElementById('ui-loading-file-percentile').textContent = `Asset ${loaded} / ${total} - ${progress}%`;
                 }
 
-                ldraw_loader.manager = loading_manager_ldr;
+                window.ldraw_loader.manager = loading_manager_ldr;
             }
 
-            ldraw_loader.parse(e.target.result, async function (creation) {
-                scene.add(creation);
+            window.ldraw_loader.parse(e.target.result, async function (creation) {
+                GlobalEnv.scene.add(creation);
 
                 const parts = [];
                 creation.traverse((child) => {
@@ -827,7 +792,7 @@ class importModal {
         document.getElementById('scene').classList.remove('hidden');
         document.getElementById('ui-loading-file').classList.remove('show');
 
-        ldraw_loader.manager = SetManager(); //reset manager
+        window.ldraw_loader.manager = SetManager(); //reset manager
     }
 }
 
@@ -849,7 +814,7 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
             document.getElementById('ui-loading-file-percentile').textContent = `Asset ${loaded} / ${total} - ${progress}%`;
         }
 
-        ldraw_loader.manager = loading_manager_ldr;
+        window.ldraw_loader.manager = loading_manager_ldr;
     }
 
     //legacy gr8brik colors
@@ -944,7 +909,7 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
         tooltip("Creation imported.");
         modal.hide();
     }
-    updateSceneData();
+    updateSceneData(GlobalEnv.scene, blockGroups);
 }
 window.loadSceneFromJSON = loadSceneFromJSON;
 
@@ -1060,7 +1025,7 @@ async function loadLegacyJSON(data) {
         tooltip("Creation imported, and converted.");
         modal.hide();
     }
-    updateSceneData();
+    updateSceneData(GlobalEnv.scene, blockGroups);
 }
 
 document.getElementById("cre-import-three").addEventListener("change", function (event) {
@@ -1089,7 +1054,7 @@ document.getElementById("cre-import-three").addEventListener("change", function 
             let object;
 
             if (selectedObject) {
-                transformControls.detach(selectedObject);
+                GlobalEnv.transformControls.detach(selectedObject);
                 selectedObject = null;
             }
 
@@ -1100,16 +1065,16 @@ document.getElementById("cre-import-three").addEventListener("change", function 
             if (!Array.isArray(data)) {
                 if (data?.metadata?.type === "App" && data.scene) {
                     object = loader.parse(data.scene);
-                    scene.add(object);
+                    GlobalEnv.scene.add(object);
                 } else if (data?.metadata?.type === "Scene") {
                     object = loader.parse(data);
-                    scene.add(object);
+                    GlobalEnv.scene.add(object);
                 } else if (data?.metadata?.type === "Object") {
                     object = loader.parse(data);
-                    scene.add(object);
+                    GlobalEnv.scene.add(object);
                 } else if (data?.metadata) {
                     object = loader.parse(data);
-                    scene.add(object);
+                    GlobalEnv.scene.add(object);
                 } else {
                     throw new Error(`Unsupported JSON metadata type: ${data?.metadata?.type || 'Unknown'}`);
                 }
@@ -1117,7 +1082,7 @@ document.getElementById("cre-import-three").addEventListener("change", function 
                 data.forEach(function (item) {
                     if (item?.metadata) {
                         object = loader.parse(item);
-                        scene.add(object);
+                        GlobalEnv.scene.add(object);
                     }
                 });
             }
@@ -1126,575 +1091,131 @@ document.getElementById("cre-import-three").addEventListener("change", function 
             console.error(err);
         }
         event.target.value = "";
-        updateSceneData();
+        updateSceneData(GlobalEnv.scene, blockGroups);
     };
     reader.readAsArrayBuffer(file);
 });
 
-
-function ui_toggles(settings) {
-    // transparent ui
-    if (settings.ui_trans) {
-        applyTransparent(settings.ui_trans);
-        document.getElementById("trans-enable").setAttribute('checked', 'true');
-    } else {
-        document.getElementById("trans-enable").setAttribute('checked', 'false');
-    }
-
-    // hdri
-    if (settings.use_hdri) {
-        applyHdri(settings.use_hdri, settings.hdri_background);
-        document.getElementById("hdr-enable").setAttribute('checked', 'true');
-        document.getElementById("hdr-background-enable").checked = settings.hdri_background;
-    } else {
-        document.getElementById("hdr-enable").setAttribute('checked', 'false');
-        document.getElementById("hdr-background-enable").setAttribute('checked', 'false');
-    }
-
-    // webgpu
-    if (settings.use_webgpu) {
-        document.getElementById("gpu-enable").checked = true;
-    } else {
-        document.getElementById("gpu-enable").checked = false;
-    }
-
-    // darkmode
-    if (isDark()) {
-        document.body.classList.add("dark");
-        document.getElementById("darkmode-enable").setAttribute('checked', 'true');
-    } else {
-        if (document.body.classList.contains("dark")) {
-            document.body.classList.remove("dark");
-            document.getElementById("darkmode-enable").setAttribute('checked', 'false');
-        }
-    }
-
-    // lines
-    if (settings.displayLines) {
-        document.getElementById("display-lines-enable").checked = true;
-    } else {
-        document.getElementById("display-lines-enable").checked = false;
-    }
-
-    if (settings.export_full_scene) {
-        document.getElementById("export-fullscene-enable").checked = true;
-    } else {
-        document.getElementById("export-fullscene-enable").checked = false;
-    }
-
-    if (settings.noSnap) {
-        document.getElementById("snapping-enable").checked = false;
-    } else {
-        document.getElementById("snapping-enable").checked = true;
-    }
-}
-
-function init() {
-    if (window.settings) {
-        mergeConfig(window.settings, window.defaults);
-    }
-
-    // Scene container
-    if (!scene) {
-        container = document.createElement('div');
-        container.id = 'scene';
-        container.classList.add("scene");
-        document.body.appendChild(container);
-    }
-
-    // Scene
-    if (!scene) {
-        scene = new THREE.Scene();
-        window.scene = scene;
-        window.scenegraph = new SceneGraph(scene, ldrawColors, ldraw_icon_path);
-
-        if (window.settings) {
-            mergeConfig(scene.userData, window.settings);
-        }
-    }
-
-    // WebGl renderer
-    if (!renderer) {
-        let options = { alpha: true, antialias: true, precision: "mediump" };
-        if (!scene.userData.use_webgpu) {
-            renderer = new THREE.WebGLRenderer(options);
-        } else {
-            renderer = new WebGPURenderer(options);
-        }
-
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-        // @the_an0nym pointed out how if your screen resolution isn't 100% (and in some cases just always), the scene looks blurry
-        renderer.setPixelRatio(window.devicePixelRatio);
-        container.appendChild(renderer.domElement);
-    }
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
-    if(selectionGroup && selectionGroup instanceof THREE.Object3D) {
-        scene.add(selectionGroup);
-    }
-
-    if(transformControls && transformControls instanceof THREE.Object3D) {
-        scene.add(transformControls);
-    }
-
-    ui_toggles(scene.userData);
-
-    function update_camera() {
-        let activeId = scene.userData.activeCameraId ?? 0;
-        let cameraScene = scene.userData.camera;
-        let camConfig = cameraScene.find(c => c.id === activeId);
-
-        if (camConfig) {
-            if (scene.background && !scene._savedHdriMap) {
-                scene._savedHdriMap = scene.background;
-            }
-
-            if (camConfig.type === "orthographic") {
-                if (scene.userData.flatcamera != true) {
-                    scene.userData.flatcamera = true;
-                }
-
-                camera = new THREE.OrthographicCamera(
-                    window.innerWidth / -2, window.innerWidth / 2,
-                    window.innerHeight / 2, window.innerHeight / -2,
-                    0.1, 10000
-                );
-                camera.zoom = 2;
-
-                scene.background = new THREE.Color(0x1a1a1a);
-                if (scene._savedHdriMap) {
-                    scene.environment = scene._savedHdriMap;
-                }
-            } else {
-                if (camConfig.type === "perspective") {
-                    scene.userData.flatcamera = false;
-                }
-
-                if (scene._savedHdriMap) {
-                    scene.background = scene._savedHdriMap;
-                    scene.environment = scene._savedHdriMap;
-                }
-
-                let fov = camConfig.fov || window.defaults?.camera?.fov || 45;
-                camera = new THREE.PerspectiveCamera(fov, window.innerWidth / window.innerHeight, 0.1, 10000);
-            }
-
-            camera.position.set(camConfig.pos.x, camConfig.pos.y, camConfig.pos.z);
-            camera.name = camConfig.name || "Default Camera";
-
-            document.querySelector("#current-camera .text").innerText = camera.name;
-            document.querySelector("#current-camera .pos").innerText = camConfig.pos.x + ", " + camConfig.pos.y + ", " + camConfig.pos.z;
-            camera.updateProjectionMatrix();
-
-            if (typeof controls !== "undefined" && controls) {
-                camera.lookAt(controls.target);
-                controls.object = camera;
-                controls.update();
-            } else {
-                camera.lookAt(0, 0, 0);
-            }
-        }
-    }
-    update_camera();
-    window.update_camera = update_camera;
-
-    // Lighting
-    ambient_lighting = new THREE.AmbientLight(0xdddddd, 1);
-    scene.add(ambient_lighting);
-
-    directional_lighting = new THREE.DirectionalLight(0xffffff, 2);
-    directional_lighting.position.set(250, 250, 250);
-    scene.add(directional_lighting);
-
-    transformControls = new THREE.TransformControls(camera, renderer.domElement);
-    transformControls.size = 0.75;
-    transformControls.setSpace('local');
-    scene.add(transformControls.getHelper());
-
-    if (!controls) {
-        controls = new THREE.OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.8;
-    }
-
-    let grid_class = new GridClass(THREE);
-    grid_class.create();
-
-    // please read ldrawloader docs before changing these values
-    const loading_manager = SetManager();
-    ldraw_loader = new THREE.LDrawLoader(loading_manager);
-    ldraw_loader.preloadMaterials(ldraw_path + 'colors/ldconfig.ldr');
-    ldraw_loader.setConditionalLineMaterial(LDrawConditionalLineMaterial);
-    ldraw_loader.setPath(ldraw_path + 'actual/');
-    ldraw_loader.setPartsLibraryPath(ldraw_path + 'actual/');
-    ldraw_loader.separateObjects = true;
-
-    raycaster = new THREE.Raycaster();
-    mouse = new THREE.Vector2();
-    let _clipboard = null;
-
-    window.addEventListener('keydown', function (event) {
-        let activeElement = document.activeElement;
-
-        if (activeElement.tagName === "INPUT" || activeElement.tagName === "TEXTAREA") {
-            return;
-        }
-
-        if (event.ctrlKey) {
-            switch (event.code) {
-                case 'KeyC':
-                    event.preventDefault();
-                    _clipboard = duplicatePart();
-                    break
-                case 'KeyV':
-                    event.preventDefault();
-                    if(_clipboard && _clipboard.isMesh && _clipboard?.userData?.ldraw) {
-                        scene.add(_clipboard);
-                        statehistory.saveState(generateSceneJSON());
-                    }
-                    break
-                case 'KeyS':
-                    event.preventDefault();
-                    document.getElementById("save-popup").style.display = "block";
-                    break
-                case 'KeyD':
-                    event.preventDefault();
-                    let decal = new Decalify(scene, camera);
-                    decal.init_ui();
-                    break
-                case 'KeyZ':
-                    event.preventDefault();
-                    window.statehistory.undo();
-                    break
-                case 'KeyY':
-                    event.preventDefault();
-                    window.statehistory.redo();
-                    break
-            }
-        } else {
-            switch (event.code) {
-                case 'KeyT':
-                    moveBlock('t')
-                    break
-                case 'KeyR':
-                    moveBlock('r')
-                    break
-                case 'KeyS':
-                    moveBlock('s')
-                    break
-                case 'Escape':
-                    event.preventDefault();
-                    selector.clearSelection(multiSelectedObject);
-                    break
-                case 'KeyG':
-                    groupParts(selectionGroup);
-                    break
-                case 'Delete':
-                    deleteBlock(getPartByUUID());
-                    break
-                case 'ArrowUp':
-                    event.preventDefault();
-                    multiSelectedObject.rotation.x -= THREE.MathUtils.degToRad(45);
-                    updateSceneData();
-                    break;
-                case 'ArrowDown':
-                    event.preventDefault();
-                    multiSelectedObject.rotation.x += THREE.MathUtils.degToRad(45);
-                    updateSceneData();
-                    break;
-                case 'ArrowLeft':
-                    event.preventDefault();
-                    multiSelectedObject.rotation.y -= THREE.MathUtils.degToRad(45);
-                    updateSceneData();
-                    break;
-                case 'ArrowRight':
-                    event.preventDefault();
-                    multiSelectedObject.rotation.y += THREE.MathUtils.degToRad(45);
-                    updateSceneData();
-                    break;
-            }
-        }
-    })
-
-    document.getElementById('move-block-t').addEventListener('click', function () {
-        if (selectedObject) {
-            moveBlock('t');
-        }
-    });
-
-    document.getElementById('move-block-r').addEventListener('click', function () {
-        if (selectedObject) {
-            moveBlock('r');
-        }
-    });
-
-    window.addEventListener('resize', onWindowResize, true);
-    let init_control_drag = false;
-
-    controls.addEventListener('change', function() {
-        document.querySelector("#current-camera .pos").innerText = Math.round(camera.position.x) + ", " + Math.round(camera.position.y) + ", " + Math.round(camera.position.z);
-    });
-
-    transformControls.addEventListener('mouseDown', function () {
-        controls.enabled = false;
-    });
-
-    transformControls.addEventListener('mouseUp', function () {
-        controls.enabled = true;
-        statehistory.saveState(generateSceneJSON());
-    });
-
-    transformControls.addEventListener('dragging-changed', function (event) {
-        controls.enabled = !event.value;
-    });
-
-    transformControls.addEventListener('mouseDown', () => {
-        let obj = transformControls.object;
-        if (!obj) {
-            return;
-        }
-
-        if (!obj.userData.originalTransform) {
-            obj.userData.originalTransform = {
-                pos: new THREE.Vector3(),
-                quat: new THREE.Quaternion(),
-                rot: new THREE.Euler()
-            };
-        }
-
-        obj.updateMatrixWorld(true);
-        obj.userData.originalTransform.pos.copy(obj.position);
-        obj.userData.originalTransform.quat.copy(obj.quaternion);
-        obj.userData.originalTransform.rot.copy(obj.rotation);
-
-        init_control_drag = true;
-    });
-
-    transformControls.addEventListener('objectChange', function () {
-        const obj = transformControls.object;
-        if (!obj) {
-            return;
-        }
-
-        if (!scene.userData.noSnap && obj.userData.originalTransform) {
-            const orig = obj.userData.originalTransform;
-
-            if (init_control_drag) {
-                obj.updateMatrixWorld(true);
-                init_control_drag = false;
-            }
-
-            const delta_pos = new THREE.Vector3().subVectors(obj.position, orig.pos);
-            const snapped_pos = new THREE.Vector3(
-                snapToGrid(delta_pos.x, 10),
-                snapToGrid(delta_pos.y, 4),
-                snapToGrid(delta_pos.z, 10)
-            );
-            obj.position.copy(orig.pos).add(snapped_pos);
-
-            const snapAngle = THREE.MathUtils.degToRad(45);
-            const delta_quat = new THREE.Quaternion().multiplyQuaternions(obj.quaternion, orig.quat.clone().invert());
-
-            const delta_euler = new THREE.Euler().setFromQuaternion(delta_quat, 'XYZ');
-            const snapped_euler = new THREE.Euler(
-                Math.round(delta_euler.x / snapAngle) * snapAngle,
-                Math.round(delta_euler.y / snapAngle) * snapAngle,
-                Math.round(delta_euler.z / snapAngle) * snapAngle,
-                'XYZ'
-            );
-
-            const snapped_delta_quat = new THREE.Quaternion().setFromEuler(snapped_euler);
-            obj.quaternion.multiplyQuaternions(snapped_delta_quat, orig.quat);
-
-            obj.pos = obj.position.clone();
-            obj.rot = obj.rotation.clone();
-        }
-
-        let grid = new GridClass(THREE);
-        grid.update(obj);
-        updateSceneData();
-    });
-
-    if (document.querySelector('.stats-contain') && !stats) {
-        stats = new Stats();
-        stats.dom.classList.add('stats');
-        stats.dom.style.left = '';
-        stats.dom.style.top = '';
-        document.querySelector('.stats-contain').appendChild(stats.dom);
-    }
-
-    document.title = appConfig.title;
-
-    let versionstrings = document.querySelectorAll('.version-string');
-    versionstrings.forEach(elm => {
-        elm.textContent = window.version;
-    });
-
-    if (document.getElementById("preloaded-logo")) {
-        document.getElementById("preloaded-logo").style.display = "none";
-    }
-
-    initRenderer();
-    initUrls();
-}
-init();
-
-function SetManager() {
-    const loading_manager = new THREE.LoadingManager();
-
-    loading_manager.onProgress = (url, loaded, total) => {
-        let progress = Math.round((loaded / total) * 100);
-        console.log(`Loading ${url.split('/').pop()} from ${url.split('/')[2]}, ${loaded} / ${total} files (${progress}%).`);
-    }
-
-    loading_manager.onLoad = function() {
-        console.log('finished');
-    }
-
-    return loading_manager;
-}
-
-function initUrls() {
-    let params = new URLSearchParams(window.location.search);
-    let creId = params.get("creId");
-
-    if (creId !== undefined && creId !== null) {
-        loadJSONFromCloud(creId, true);
-    }
-
-    if(params.get("my_creations") !== undefined && params.get("my_creations") === 'true') {
-        let cloud = new fromCloud(start_url, _UserAuth);
-        let page = false;
-        let open = false;
-
-        if(params.get("page") === 'true') page = true;
-        if(params.get("open") === 'true') open = true;
-
-        cloud.get_user_creations(open, page);
-    }
-}
-
 function toggleGlobalSnap() {
-    if (scene.userData.noSnap === true) {
-        scene.userData.noSnap = false;
+    if (GlobalEnv.scene.userData.noSnap === true) {
+        GlobalEnv.scene.userData.noSnap = false;
     } else {
-        scene.userData.noSnap = true;
+        GlobalEnv.scene.userData.noSnap = true;
     }
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 }
 
 document.getElementById("hide-welcome").addEventListener("change", function () {
-    if (scene.userData.hideWelcome === true) {
-        scene.userData.hideWelcome = false;
+    if (GlobalEnv.scene.userData.hideWelcome === true) {
+        GlobalEnv.scene.userData.hideWelcome = false;
     } else {
-        scene.userData.hideWelcome = true;
+        GlobalEnv.scene.userData.hideWelcome = true;
     }
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
-if (scene.userData.hideWelcome === true) {
+if (GlobalEnv.scene.userData.hideWelcome === true) {
     document.getElementById("welcome-popup").remove();
     document.getElementById("hide-welcome").setAttribute('checked', 'true');
 }
 
 document.getElementById("snapping-enable").addEventListener("change", function () {
     const snapping = this.checked;
-    scene.userData.noSnap = snapping;
+    GlobalEnv.scene.userData.noSnap = snapping;
     toggleGlobalSnap();
 });
 
 // toggle smooth normals
 document.getElementById("smooth-normals-enable").addEventListener("change", function () {
-    ldraw_loader.smoothNormals = this.checked;
+    window.ldraw_loader.smoothNormals = this.checked;
 
-    scene.traverse((child) => {
+    GlobalEnv.scene.traverse((child) => {
         if (child.isMesh && child.userData.isBlock && child.geometry) {
             if (Array.isArray(child.material)) {
                 child.material.forEach(mat => {
-                    mat.flatShading = !ldraw_loader.smoothNormals;
+                    mat.flatShading = !window.ldraw_loader.smoothNormals;
                     mat.needsUpdate = true;
                 });
             } else {
-                child.material.flatShading = !ldraw_loader.smoothNormals;
+                child.material.flatShading = !window.ldraw_loader.smoothNormals;
                 child.material.needsUpdate = true;
             }
         }
     });
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
 document.getElementById("display-lines-enable").addEventListener("change", function () {
     const displayLines = this.checked;
-    scene.userData.displayLines = displayLines;
+    GlobalEnv.scene.userData.displayLines = displayLines;
 
-    scene.traverse((obj) => {
+    GlobalEnv.scene.traverse((obj) => {
         if (obj.isLineSegments && obj.userData && obj.userData.ldr_line === true) {
             obj.visible = displayLines;
         }
     });
 
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
 document.getElementById("trans-enable").addEventListener("change", function () {
     const ui_trans = this.checked;
-    scene.userData.ui_trans = ui_trans;
+    GlobalEnv.scene.userData.ui_trans = ui_trans;
 
-    applyTransparent(scene.userData.ui_trans);
+    applyTransparent(GlobalEnv.scene.userData.ui_trans);
 });
 
 document.getElementById("display-lines-grid").addEventListener("change", function () {
     if (this.checked) {
-        scene.userData.grid_lines = true;
+        GlobalEnv.scene.userData.grid_lines = true;
     } else {
-        scene.userData.grid_lines = false;
+        GlobalEnv.scene.userData.grid_lines = false;
     }
 
     if (grid_lines) {
-        scene.remove(grid_lines);
+        GlobalEnv.scene.remove(grid_lines);
     }
 
     let grid_class = new GridClass(THREE);
     grid_class.create();
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
 document.getElementById("hdr-enable").addEventListener("change", function () {
     const use_hdri = this.checked;
-    scene.userData.use_hdri = use_hdri;
+    GlobalEnv.scene.userData.use_hdri = use_hdri;
 
     document.getElementById("hdr-background-enable").disabled = !use_hdri;
     if (!use_hdri) {
-        scene.userData.hdri_background = false;
+        GlobalEnv.scene.userData.hdri_background = false;
         document.getElementById("hdr-background-enable").checked = false;
     }
 
-    applyHdri(use_hdri, scene.userData.hdri_background);
+    applyHdri(use_hdri, GlobalEnv.scene.userData.hdri_background);
 });
 
 document.getElementById("hdr-background-enable").addEventListener("change", function () {
     const hdri_background = this.checked;
 
-    if (!scene.userData.use_hdri) {
+    if (!GlobalEnv.scene.userData.use_hdri) {
         this.checked = false;
-        scene.userData.hdri_background = false;
+        GlobalEnv.scene.userData.hdri_background = false;
         tooltip('Please enable "HDRI lighting" to change the background');
         return;
     }
 
-    scene.userData.hdri_background = hdri_background;
-    applyHdri(scene.userData.use_hdri, scene.userData.hdri_background);
+    GlobalEnv.scene.userData.hdri_background = hdri_background;
+    applyHdri(GlobalEnv.scene.userData.use_hdri, GlobalEnv.scene.userData.hdri_background);
 });
 
 document.getElementById("gpu-enable").addEventListener("change", function () {
     const gpu = this.checked;
-    scene.userData.use_webgpu = gpu;
+    GlobalEnv.scene.userData.use_webgpu = gpu;
 
     document.getElementById("gpu-enable").checked = gpu;
     saveSettings();
@@ -1702,15 +1223,15 @@ document.getElementById("gpu-enable").addEventListener("change", function () {
 
 document.getElementById("export-fullscene-enable").addEventListener("change", function () {
     const export_full_scene = this.checked;
-    scene.userData.export_full_scene = export_full_scene;
+    GlobalEnv.scene.userData.export_full_scene = export_full_scene;
 
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
 document.getElementById("darkmode-enable").addEventListener("change", function () {
     const enabled = this.checked;
-    scene.userData.darkmode = enabled;
+    GlobalEnv.scene.userData.darkmode = enabled;
 
     if (enabled == true) {
         document.cookie = "mode=dark; max-age=315360000; path=/";
@@ -1726,7 +1247,7 @@ document.getElementById("darkmode-enable").addEventListener("change", function (
         }
     }
 
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
 
@@ -1736,80 +1257,7 @@ document.querySelector('[data-testid=selected-hdri]').addEventListener("change",
     applyHdri(true, true);
 });
 
-function applyTransparent(ui_trans) {
-    if (ui_trans) {
-        let elements = document.querySelectorAll('.ui-canbe-trans');
-        elements.forEach(element => {
-            element.classList.add('trans');
-        });
-    } else {
-        let elements = document.querySelectorAll('.ui-canbe-trans');
-        elements.forEach(element => {
-            element.classList.remove('trans');
-        });
-    }
-    scene.updateMatrixWorld(true);
-    saveSettings();
-}
-
-function applyHdri(use_hdri, background) {
-    if (use_hdri) {
-        let rgbe_loader = new THREE.HDRLoader();
-        let hdris = scene.userData.hdris;
-        let selected = hdris.selected;
-        let hdr_url;
-
-        let selectedHdr = hdris[selected];
-        hdr_url = selectedHdr ? selectedHdr.url : hdris[0].url;
-
-        rgbe_loader.load(hdr_url, function (texture) {
-            texture.mapping = THREE.EquirectangularReflectionMapping;
-            scene.environment = texture;
-
-            if (background && !scene.userData.flatcamera) {
-                scene.background = texture;
-                document.body.classList.add('hdri-active');
-
-                if (isDark()) {
-                    document.body.classList.add("dark");
-                    document.getElementById("darkmode-enable").setAttribute('checked', 'true');
-                } else {
-                    if (document.body.classList.contains("dark")) {
-                        document.body.classList.remove("dark");
-                        document.getElementById("darkmode-enable").setAttribute('checked', 'false');
-                    }
-                }
-            } else {
-                renderer.setClearAlpha(0);
-                document.body.classList.remove('hdri-active');
-                scene.background = null;
-            }
-        });
-
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.0;
-    } else {
-        renderer.setClearAlpha(0);
-        document.body.classList.remove('hdri-active');
-        scene.background = null;
-        scene.environment = null;
-    }
-
-    if (isDark()) {
-        document.body.classList.add("dark");
-        document.getElementById("darkmode-enable").setAttribute('checked', 'true');
-    } else {
-        if (document.body.classList.contains("dark")) {
-            document.body.classList.remove("dark");
-            document.getElementById("darkmode-enable").setAttribute('checked', 'false');
-        }
-    }
-
-    scene.updateMatrixWorld(true);
-    saveSettings();
-}
-
-window.statehistory = new stateHistoryManager(scene, camera);
+window.statehistory = new stateHistoryManager(GlobalEnv.scene, GlobalEnv.camera);
 
 function update_selected_map(obj) {
     const select = document.querySelector('#map-selector');
@@ -1926,7 +1374,7 @@ function changeBlockColor(color) {
         }
     });
 
-    updateSceneData();
+    updateSceneData(GlobalEnv.scene, blockGroups);
     updatecolorelement();
     statehistory.saveState(generateSceneJSON());
 
@@ -1936,92 +1384,6 @@ function changeBlockColor(color) {
     tooltip(`Part color changed to ${colorname}`);
 }
 window.changeBlockColor = changeBlockColor;
-
-function deleteBlock(targetUUID) {
-    if (!targetUUID) {
-        tooltip('No part UUID provided');
-        return;
-    }
-
-    if (multiSelectedObject.size > 1) {
-        selector.clearSelection();
-        return;
-    }
-
-    let part = null;
-
-    for (let obj of multiSelectedObject) {
-        if (obj.uuid === targetUUID) {
-            part = obj;
-            break;
-        }
-    }
-
-    if (!part) {
-        part = selectionGroup.children.find(child => child.uuid === targetUUID);
-    }
-
-    if (!part) {
-        part = scene.getObjectByProperty('uuid', targetUUID);
-    }
-
-    if (!part) {
-        tooltip('No part found with this UUID');
-        return;
-    }
-
-    if (part.isMesh || part.isGroup) {
-        if (transformControls) {
-            transformControls.detach();
-        }
-
-        if (multiSelectedObject.has(part)) {
-            selector.deselect(part);
-        }
-
-        selectionGroup.remove(part);
-
-        let grid_class_e = new GridClass(THREE);
-        grid_class_e.update(part);
-
-        if (part.parent) {
-            part.parent.remove(part);
-        }
-
-        delete part.userData.ogparent;
-
-        if (part.geometry) {
-            part.geometry.dispose();
-        }
-
-        if (part.material) {
-            if (Array.isArray(part.material)) {
-                part.material.forEach(mat => mat.dispose());
-            } else {
-                part.material.dispose();
-            }
-        }
-
-        if (multiSelectedObject.size === 0) {
-            selectedObject = null;
-
-            let children = [...selectionGroup.children];
-            children.forEach(child => {
-                selectionGroup.remove(child);
-                delete child.userData.ogparent;
-            });
-        }
-
-        part.updateMatrixWorld(true);
-        tooltip('Deleted part');
-    } else {
-        tooltip('Part is not a valid mesh');
-    }
-
-    scene.updateMatrixWorld(true);
-    updateSceneData();
-    statehistory.saveState(generateSceneJSON());
-}
 
 document.getElementById('user-creations-wrapper').addEventListener('click', function(event) {
     let item = event.target.closest('.creation-card');
@@ -2060,429 +1422,6 @@ document.getElementById('user-creations-foward-button').addEventListener('click'
     return;
 });
 
-/* decal functions */
-
-class Decalify {
-    constructor(scene, camera) {
-        this.camera = camera;
-        this.size = new THREE.Vector3(20, 20, 40);
-        this.activeTexture = null;
-        this.selectedObject = null;
-
-        this.proxyHelper = null;
-        this.activeDecalMesh = null;
-
-        this.image_name = null;
-        this.image_ref = null;
-
-        this.transformControls = new TransformControls(this.camera, renderer.domElement);
-        scene.add(this.transformControls.getHelper());
-
-        this.setup_transform_events();
-        this.setup_hotkeys();
-    }
-
-    popup_toggle() {
-        const popup = document.getElementById('decal-popup');
-        if (popup) {
-            popup.style.display = popup.style.display === 'block' ? 'none' : 'block';
-        }
-    }
-
-    init_ui() {
-        this.popup_toggle();
-        const image_input = document.querySelector('#upload-part-decal--file');
-        const image_save = document.querySelector('#upload-part-decal--submit');
-
-        if (image_input && !image_input.dataset.listenerAttached) {
-            image_input.dataset.listenerAttached = "true";
-            image_save.addEventListener('click', () => { this.handle_file_upload(image_input) });
-        }
-
-        this.selectedObject = [...multiSelectedObject][0] || selectionGroup.children[0] || null;
-    }
-
-    handle_file_upload(input) {
-        this.cancel_session();
-
-        const file = input.files[0];
-        if (!file) {
-            tooltip('No file selected');
-            return;
-        }
-
-        if (!this.selectedObject) {
-            tooltip('Select a part first');
-            return;
-        }
-
-        this.image_ref = document.querySelector('#upload-part-decal--ref').value || makeid(8);
-        this.image_name = document.querySelector('#upload-part-decal--name').value || 'Unnamed part';
-
-        const textureLoader = new THREE.TextureLoader();
-        const imageURL = URL.createObjectURL(file);
-
-        textureLoader.load(imageURL, (texture) => {
-            texture.colorSpace = THREE.SRGBColorSpace;
-            this.activeTexture = texture;
-            this.start_decal_session();
-        });
-    }
-
-    // Source - https://stackoverflow.com/a/18650249
-    // Posted by Arun Killu, modified by community. See post 'Timeline' for change history
-    // Retrieved 2026-09-22, License - CC BY-SA 4.0
-    async toB64(blobUrl) {
-        let res = await fetch(blobUrl);
-        let blob = await res.blob();
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.readAsDataURL(blob);
-            reader.onloadend = () => resolve(reader.result);
-            reader.onerror = (error) => reject(error);
-        });
-    }
-
-    start_decal_session() {
-        console.log(this.selectedObject);
-        console.log(this.activeTexture);
-
-        if (!this.selectedObject || !this.activeTexture) {
-            return;
-        }
-
-        this.popup_toggle();
-        tooltip('You can now ajust the texture on the object');
-        window.AppStatus = GlobalStatuses.TEXTUREEDIT;
-
-        const helperGeo = new THREE.BoxGeometry(this.size.x, this.size.y, this.size.z);
-        const helperMat = new THREE.MeshBasicMaterial({
-            color: 0x00ff00,
-            wireframe: true,
-            transparent: true,
-            opacity: 0.4,
-            depthTest: false
-        });
-
-        this.proxyHelper = new THREE.Mesh(helperGeo, helperMat);
-        const boundingBox = new THREE.Box3().setFromObject(this.selectedObject);
-        boundingBox.getCenter(this.proxyHelper.position);
-
-        scene.add(this.proxyHelper);
-        this.transformControls.attach(this.proxyHelper);
-        this.transformControls.setMode('translate');
-        this.update_projection();
-    }
-
-    setup_transform_events() {
-        this.transformControls.addEventListener('change', () => {
-            if (this.proxyHelper && this.activeTexture) {
-                this.update_projection();
-            }
-        });
-
-        this.transformControls.addEventListener('mouseDown', function () {
-            if(controls) {
-                controls.enabled = false;
-            }
-        });
-
-        this.transformControls.addEventListener('mouseUp', function () {
-            if(controls) {
-                controls.enabled = true;
-            }
-        });
-    }
-
-    setup_hotkeys() {
-        window.addEventListener('keydown', (e) => {
-            if (!this.transformControls.object || !e.shiftKey) {
-                return;
-            }
-
-            switch (e.key.toLowerCase()) {
-                case 't': this.transformControls.setMode('translate'); break;
-                case 'r': this.transformControls.setMode('rotate'); break;
-                case 's': this.transformControls.setMode('scale'); break;
-                case 'escape': this.cancel_session(); break;
-                case 'enter': this.bake(); break;
-            }
-        });
-    }
-
-    update_projection() {
-        if (!this.selectedObject || !this.proxyHelper || !this.activeTexture) {
-            return;
-        }
-
-        if (this.activeDecalMesh) {
-            scene.remove(this.activeDecalMesh);
-            this.activeDecalMesh.geometry.dispose();
-        }
-
-        const position = this.proxyHelper.position.clone();
-        const orientation = this.proxyHelper.rotation.clone();
-
-        const size = new THREE.Vector3(
-            this.size.x * this.proxyHelper.scale.x,
-            this.size.y * this.proxyHelper.scale.y,
-            this.size.z * this.proxyHelper.scale.z
-        );
-
-        const targetTarget = this.selectedObject.geometry ? this.selectedObject : this.prep(this.selectedObject);
-        if (!targetTarget) {
-            return;
-        }
-
-        const decalGeometry = new DecalGeometry(targetTarget, position, orientation, size);
-        const decalMaterial = new THREE.MeshBasicMaterial({
-            map: this.activeTexture,
-            transparent: true,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            frustumCulled: false
-        });
-
-        this.activeDecalMesh = new THREE.Mesh(decalGeometry, decalMaterial);
-        this.activeDecalMesh.updateMatrixWorld(true);
-        this.proxyHelper.updateMatrixWorld(true);
-        scene.add(this.activeDecalMesh);
-        scene.updateMatrixWorld(true);
-    }
-
-    async bake() {
-        if (!this.activeDecalMesh || !this.activeTexture) {
-            return;
-        }
-
-        if(!_UserAuth.is_logged_in()) {
-            tooltip('Login to save custom parts');
-            return;
-        }
-
-        const decal = this.activeDecalMesh;
-        const texture = this.activeTexture;
-        decal.material = decal.material.clone();
-        const obj = this.selectedObject;
-        const textureImg = texture.image;
-
-        let obj_color = null;
-        if(obj?.material && Array.isArray(obj.material)) {
-            let main_mat_index = obj?.userData?.mainMat?.index || 1;
-            obj_color = obj.material[main_mat_index].userData.colorcode || 4;
-        } else if(obj?.material && obj?.material?.userData && obj?.material?.userData?.colorcode) {
-            obj_color = obj.material.userData.colorcode || 4;
-        } else {
-            obj_color = 4;
-        }
-
-        this.selectedObject.updateMatrixWorld(true);
-        this.proxyHelper.updateMatrixWorld(true);
-
-        const matrixW = this.proxyHelper.matrixWorld.clone();
-        const objectInverse = new THREE.Matrix4().copy(this.selectedObject.matrixWorld).invert();
-        const localMatrix = new THREE.Matrix4().multiplyMatrices(objectInverse, this.proxyHelper.matrixWorld);
-
-        if (!textureImg) {
-            tooltip("Texture image is missing");
-            return;
-        }
-
-        let canvas = document.createElement('canvas');
-        canvas.width = textureImg.width || textureImg.videoWidth || textureImg.naturalWidth;
-        canvas.height = textureImg.height || textureImg.videoHeight || textureImg.naturalHeight;
-
-        let ctx = canvas.getContext('2d');
-        ctx.drawImage(textureImg, 0, 0);
-        let b64_str = canvas.toDataURL('image/png');
-
-        if(!b64_str) {
-            tooltip("Texture base64 failed to generate");
-            return;
-        }
-
-        obj.attach(decal);
-        obj.userData.isTexture = true;
-
-        const decalData = {
-            reference: this.image_ref,
-            name: this.image_name,
-            ldraw: obj.userData.ldraw.replace("parts/", ""),
-            color: obj_color ?? 15,
-            texture: {
-                url: b64_str,
-                thumbnail: this.capture(obj),
-            },
-            matrix: {
-                world: matrixW.toArray(),
-                local: localMatrix.toArray(),
-                size: [
-                    this.size.x * this.proxyHelper.scale.x,
-                    this.size.y * this.proxyHelper.scale.y,
-                    this.size.z * this.proxyHelper.scale.z
-                ],
-            },
-        };
-
-        const upload = await this.upload(decalData);
-        if (!upload) {
-            return;
-        }
-
-        if(upload.success === true) {
-            obj.userData.textureID = upload.id;
-            obj.userData.textureObj = decalData;
-
-            this.cancel_session();
-            updateSceneData();
-            tooltip('Decal successfully baked onto part');
-        } else if(upload.message) {
-            tooltip(upload.message);
-            console.error(upload.message);
-        }
-
-        return;
-    }
-
-    upload(decalData) {
-        decalData.upload = true;
-
-        return fetch(start_url + "/ajax/custompartsv2", {
-            method: "PUT",
-            credentials: "include",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(decalData)
-        })
-        .then(res => res.json())
-        .catch(err => {
-            tooltip("An unknown error occurred.");
-            console.error(err);
-            return false;
-        });
-    }
-
-    capture(obj) {
-        let thumb = new THREE.Scene();
-        thumb.background = null;
-        let count = 0;
-
-        if (obj?.isMesh && obj?.userData.ldraw && !obj?.isTransformControls) {
-            let cloned = obj.clone();
-            if (cloned) {
-                thumb.add(cloned);
-
-                let box = new THREE.Box3().setFromObject(cloned);
-                let center = new THREE.Vector3();
-                let size = new THREE.Vector3();
-
-                box.getCenter(center);
-                box.getSize(size);
-
-                cloned.position.sub(center);
-                cloned.rotation.setFromQuaternion(cloned.quaternion);
-
-                let radius = box.getBoundingSphere(new THREE.Sphere()).radius;
-                this.targetCameraDistance = radius * 2.5;
-
-                count++;
-            }
-        }
-
-        if (count === 0) {
-            console.warn("Scene is empty");
-            return null;
-        }
-
-        let distance = this.targetCameraDistance || 256;
-        let capture_height = 256;
-        let capture_width = 256;
-
-        let light2 = new THREE.DirectionalLight(0xffffff, 2);
-        light2.position.set(distance, distance, distance);
-        thumb.add(light2);
-
-        let ambient2 = new THREE.AmbientLight(0xdddddd, 1);
-        thumb.add(ambient2);
-
-        let camera2 = new THREE.PerspectiveCamera(45, capture_width / capture_height, 0.1, 10000);
-        camera2.position.set(distance * 0.7, distance * 0.7, distance * 0.7); 
-        camera2.lookAt(0, 0, 0); 
-        camera2.aspect = capture_width / capture_height;
-        camera2.updateProjectionMatrix();
-
-        let tempRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
-        tempRenderer.setClearColor(0x000000, 0);
-        tempRenderer.setPixelRatio(1);
-        tempRenderer.setSize(capture_width, capture_height);
-
-        tempRenderer.render(thumb, camera2);
-        let thumbnail = tempRenderer.domElement.toDataURL("image/webp");
-
-        tempRenderer.dispose();
-        thumb.clear();
-
-        return thumbnail;
-    }
-
-    cancel_session() {
-        this.transformControls.detach();
-
-        if (this.proxyHelper) {
-            scene.remove(this.proxyHelper);
-            this.proxyHelper.geometry.dispose();
-            this.proxyHelper = null;
-        }
-
-        if(this.activeDecalMesh) {
-            scene.remove(this.activeDecalMesh);
-            this.activeDecalMesh.geometry.dispose();
-        }
-
-        this.activeDecalMesh = null;
-        this.activeTexture = null;
-        window.AppStatus = GlobalStatuses.EDIT;
-    }
-
-    prep(group) {
-        const geos = [];
-        group.updateMatrixWorld(true);
-
-        group.traverse((node) => {
-            if (node.isMesh && !node.isLine && node.geometry) {
-                const tempgeo = node.geometry.clone();
-                tempgeo.applyMatrix4(node.matrixWorld);
-                geos.push(tempgeo);
-            }
-        });
-
-        if (geos.length === 0) {
-            return null;
-        }
-
-        const targetGeo = BufferGeometryUtils.mergeGeometries(geos);
-        const targetMesh = new THREE.Mesh(targetGeo);
-        targetMesh.matrixAutoUpdate = false;
-        targetMesh.matrixWorld.identity();
-
-        return targetMesh;
-    }
-
-    serialize(mesh, decalData) {
-        const partid = mesh.userData.ldraw;
-        const data = JSON.stringify(decalData);
-
-        if (!partid) {
-            console.error('Object has no ldraw part id');
-            return;
-        }
-
-        localStorage.setItem(partid + "_sticker_" + makeid(5), data);
-    }
-}
-
 /**
  * Class that will eventually host most of the part functions
  */
@@ -2513,7 +1452,8 @@ class PartManager {
 
     */
     async addPart(partJson, partSpan, originalPSImg, throwSuccess, throwError) {
-        if (!ldraw_loader) {
+        if (!window.ldraw_loader) {
+            console.error('Bad Ldraw config');
             return;
         }
 
@@ -2529,21 +1469,15 @@ class PartManager {
             return;
         }
 
-        if (selectedObject) {
-            transformControls.detach(selectedObject);
-        }
-
         if (multiSelectedObject) {
             selector.clearSelection();
         }
 
         let text = await this.getpart(part);
 
-        ldraw_loader.parse(text, function (loadedGroup) {
+        window.ldraw_loader.parse(text, (loadedGroup) => {
             loadedGroup.userData.fileName = part;
-
-            let pmanager = new PartManager();
-            pmanager.addPartMaterials(loadedGroup, partJson, partMat, partMatrixWorld, false);
+            this.addPartMaterials(loadedGroup, partJson, partMat, partMatrixWorld, false);
 
             if (partSpan && partSpan !== null && partSpan !== undefined) {
                 partSpan.querySelector('img').setAttribute("src", originalPSImg);
@@ -2575,6 +1509,9 @@ class PartManager {
             console.error("Loaded group does not exist");
             return;
         }
+
+        let exp = new Experience();
+        let scene = exp.scene;
 
         let blockGroup = new THREE.Group();
         blockGroup.name = `ldgroup_${blockGroup.uuid}`;
@@ -2747,7 +1684,7 @@ class PartManager {
         grid.update(blockGroup);
 
         updatecolorelement();
-        updateSceneData();
+        updateSceneData(GlobalEnv.scene, blockGroups);
         statehistory.saveState(generateSceneJSON());
     }
 
@@ -2808,15 +1745,14 @@ class PartManager {
 
             const rotation = new THREE.Euler().setFromQuaternion(quaternion);
             const size = new THREE.Vector3().fromArray(decal.part.matrix.size);
-            const geometry = new DecalGeometry(obj, position, rotation, size);
+            const geometry = new THREE.DecalGeometry(obj, position, rotation, size);
 
             const material = new THREE.MeshBasicMaterial({
                 map: texture,
                 transparent: true,
                 depthWrite: false,
                 polygonOffset: true,
-                polygonOffsetFactor: -2,
-                frustumCulled: false
+                polygonOffsetFactor: -4
             });
 
             const decal_mesh = new THREE.Mesh(geometry, material);
@@ -3082,7 +2018,7 @@ function groupParts(objects) {
     group.name = "ldgroup_" + makeid(8);
     group.userData.isGroup = true;
 
-    scene.add(group);
+    GlobalEnv.scene.add(group);
 
     if (objects.children.length > 1) {
         objects.children.forEach(obj => {
@@ -3094,8 +2030,7 @@ function groupParts(objects) {
         group.attach(object);
     }
 
-    updateSceneData();
-    window.scenegraph.updategraph();
+    updateSceneData(GlobalEnv.scene, blockGroups);
     return group;
 }
 
@@ -3109,7 +2044,6 @@ function ungroupParts(group) {
     }
 
     parent.remove(group);
-    window.scenegraph.updategraph();
 }
 
 function objectSize(obj) {
@@ -3157,20 +2091,6 @@ function partUVGen(geometry) {
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvArray, 2));
 }
 
-function getPartByUUID() {
-    let obj;
-
-    if (multiSelectedObject.size === 1) {
-        obj = [...multiSelectedObject][0].uuid;
-    } else if (selectedObject === selectionGroup && selectionGroup.children.length === 1) {
-        obj = selectionGroup.children[0].uuid;
-    } else {
-        return;
-    }
-
-    return obj;
-}
-
 function duplicatePart() {
     if (!multiSelectedObject || multiSelectedObject.size === 0) {
         return;
@@ -3199,19 +2119,20 @@ function generateSceneJSON(legacy = false) {
         metadata: {
             generator: 'Gr8brik',
             file_version: '1.2.1.4',
+            modeler_version: window.version,
             name: scenedata_name || "Unnamed project",
-            description: scenedata_desc || ""
+            description: scenedata_desc || null
         },
         camera: {
-            'x': Math.round(camera.position.x),
-            'y': Math.round(camera.position.y),
-            'z': Math.round(camera.position.z)
+            'x': Math.round(GlobalEnv.camera.position.x),
+            'y': Math.round(GlobalEnv.camera.position.y),
+            'z': Math.round(GlobalEnv.camera.position.z)
         },
         blocks: [],
-        globalMaterials: [],
+        materials: [],
     };
 
-    scene.traverse(function (child) {
+    GlobalEnv.scene.traverse(function (child) {
         if (child.isMesh && !child.isLineSegments && child.userData && !child.userData.ldr_line && child.userData.isBlock && child.userData.ldraw) {
             const mesh_child = child;
             const pos = new THREE.Vector3();
@@ -3262,7 +2183,7 @@ function generateSceneJSON(legacy = false) {
                     }
 
                     materials.push(materialData);
-                    sceneData.globalMaterials.push(materialData);
+                    sceneData.materials.push(materialData);
                     LAYER_INDEX += 1;
                 });
             } else {
@@ -3290,7 +2211,7 @@ function generateSceneJSON(legacy = false) {
                 }
 
                 materials.push(materialData);
-                sceneData.globalMaterials.push(materialData);
+                sceneData.materials.push(materialData);
             }
 
             const blockData = {
@@ -3328,90 +2249,6 @@ function generateSceneJSON(legacy = false) {
 }
 window.generateSceneJSON = generateSceneJSON;
 
-function updateSceneData() {
-    if (blockGroups && blockGroups.length > 0) {
-        blockGroups.forEach(function (g) {
-            g.updateMatrixWorld(true);
-            let hasTinyMesh = false;
-
-            g.traverse(function (child) {
-                child.updateMatrixWorld(true);
-
-                let boundingBox = new THREE.Box3().setFromObject(child);
-                let size = new THREE.Vector3();
-                boundingBox.getSize(size);
-
-                if (child.isMesh) {
-                    if (size.x < child.scale || size.y < child.scale || size.z < child.scale) {
-                        hasTinyMesh = true;
-                    }
-                }
-            });
-
-            g.userData.noSnap = hasTinyMesh;
-        });
-        scene.updateMatrixWorld(true);
-    }
-
-    if (selectedObject) {
-        selectedObject.updateMatrixWorld(true);
-
-        if (scene.children.length != 0) {
-            autosave();
-        }
-    }
-
-    window.scenegraph.updatescene(scene);
-    window.scenegraph.updategraph();
-}
-
-function autosave() {
-    let jsonData = generateSceneJSON();
-    localStorage.setItem("localsave", jsonData);
-}
-
-function read_autosave() {
-    let saved = localStorage.getItem("localsave");
-
-    if (confirm("Are you sure you want to proceed? Doing so will clear your current scene.")) {
-        if (saved) {
-            try {
-                wipe_scene();
-
-                const parsed = JSON.parse(saved);
-                loadSceneFromJSON(parsed);
-
-                if(parsed.camera) {
-                    camera.position.x = parsed.camera.x;
-                    camera.position.y = parsed.camera.y;
-                    camera.position.z = parsed.camera.z;
-                }
-            } catch (e) {
-                console.warn("failed to load autosave " + e);
-            }
-        }
-    } else {
-        return;
-    }
-}
-
-function clear_autosave() {
-    const saved = localStorage.getItem("localsave");
-
-    if (saved) {
-        try {
-            let parsed = JSON.parse(saved);
-            parsed.blocks = null;
-            parsed.camera = null;
-            localStorage.removeItem("localsave");
-
-            tooltip('Cleared autosave');
-        } catch (e) {
-            console.warn("failed to load autosave " + e);
-        }
-    }
-}
-
 // clears all scene content and restores defaults
 function wipe_scene() {
     if (animationFrameId) {
@@ -3430,7 +2267,7 @@ function wipe_scene() {
     grid_class.remove();
 
     const meshes = [];
-    scene.traverse(function (obj) {
+    GlobalEnv.scene.traverse(function (obj) {
         if (obj.isMesh) {
             meshes.push(obj);
         }
@@ -3472,11 +2309,11 @@ function wipe_scene() {
         });
     }
 
-    scene.updateMatrixWorld(true);
+    GlobalEnv.scene.updateMatrixWorld(true);
     window.history.pushState(null, '', window.location.pathname);
 
-    scene.clear();
-    init();
+    GlobalEnv.scene.clear();
+    new Experience();
     window.scenegraph.updategraph();
 }
 window.wipe_scene = wipe_scene;
@@ -3492,7 +2329,7 @@ function clean_matrix(elm, precision = 4) {
 //complex selection logic
 multiSelectedObject = new Set();
 selectionGroup = new THREE.Group();
-scene.add(selectionGroup);
+GlobalEnv.scene.add(selectionGroup);
 
 window.multiSelectedObject = multiSelectedObject;
 window.selectionGroup = selectionGroup;
@@ -3502,7 +2339,7 @@ window.addEventListener('pointerdown', function (event) {
     let container = document.querySelector(".scene");
     const rect = container.getBoundingClientRect();
 
-    if(window.AppStatus === GlobalStatuses.TEXTUREEDIT) {
+    if(AppStatus.get() === AppStatus.TEXTUREEDIT) {
         selector.clearSelection();
         return;
     }
@@ -3511,23 +2348,23 @@ window.addEventListener('pointerdown', function (event) {
         return;
     }
 
-    if (transformControls.dragging || transformControls.pointerIsOver) {
+    if (GlobalEnv.transformControls.dragging || GlobalEnv.transformControls.pointerIsOver) {
         return;
     }
 
-    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    GlobalEnv.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    GlobalEnv.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-    raycaster.setFromCamera(mouse, camera);
+    GlobalEnv.raycaster.setFromCamera(GlobalEnv.mouse, GlobalEnv.camera);
 
     const targets = [];
-    scene.traverse((obj) => {
+    GlobalEnv.scene.traverse((obj) => {
         if (obj.visible && obj.userData?.isBlock) {
             targets.push(obj);
         }
     });
 
-    let intersects = raycaster.intersectObjects(targets, true);
+    let intersects = GlobalEnv.raycaster.intersectObjects(targets, true);
 
     if (intersects.length > 0) {
         let hit = intersects[0].object;
@@ -3596,19 +2433,19 @@ class SelectorClass {
         let uuid = child.userData.ogpraent;
 
         if (uuid) {
-            let parent = scene.getObjectByProperty('uuid', uuid);
+            let parent = GlobalEnv.scene.getObjectByProperty('uuid', uuid);
 
             if (parent) {
                 return parent;
             }
         }
 
-        return scene;
+        return GlobalEnv.scene;
     }
 
     updateSelection() {
         if (multiSelectedObject.size === 0) {
-            transformControls.detach();
+            GlobalEnv.transformControls.detach();
             selectedObject = null;
             return;
         }
@@ -3655,10 +2492,10 @@ class SelectorClass {
             });
         });
 
-        transformControls.attach(selectionGroup);
+        GlobalEnv.transformControls.attach(selectionGroup);
         selectedObject = selectionGroup;
 
-        updateSceneData();
+        updateSceneData(GlobalEnv.scene, blockGroups);
         updatecolorelement();
         update_selected_map(selectionGroup);
     }
@@ -3689,11 +2526,11 @@ class SelectorClass {
         if (multiSelectedObject.size > 0) {
             this.updateSelection();
         } else {
-            transformControls.detach();
+            GlobalEnv.transformControls.detach();
             selectedObject = null;
         }
 
-        updateSceneData();
+        updateSceneData(GlobalEnv.scene, blockGroups);
     }
 
     clearSelection() {
@@ -3728,43 +2565,6 @@ function unhighlight(obj) {
     });
 }
 
-function onWindowResize() {
-    if (scene.userData.flatcamera) {
-        camera.left = window.innerWidth / -2;
-        camera.right = window.innerWidth / 2;
-        camera.top = window.innerHeight / 2;
-        camera.bottom = window.innerHeight / -2;
-        camera.zoom = 2;
-    } else {
-        camera.aspect = window.innerWidth / window.innerHeight;
-    }
-
-    transformControls.size = 0.75;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-}
-
-function moveBlock(mode) {
-    if(window.AppStatus === GlobalStatuses.TEXTUREEDIT) {
-        return;
-    }
-
-    if (mode === "t") {
-        transformControls.setMode('translate');
-        tooltip('Changed to drag parts');
-    }
-
-    if (mode === "r") {
-        transformControls.setMode('rotate');
-        tooltip('Changed to rotate parts');
-    }
-
-    if (mode === "s") {
-        transformControls.setMode('scale');
-        tooltip('Changed to the secret scale parts');
-    }
-}
-
 document.getElementById("undo-action").addEventListener("click", function () {
     statehistory.undo();
 });
@@ -3772,18 +2572,3 @@ document.getElementById("undo-action").addEventListener("click", function () {
 document.getElementById("redo-action").addEventListener("click", function () {
     statehistory.redo();
 });
-
-function animate() {
-    stats.update();
-    document.querySelector('.stats-contain').appendChild(stats.domElement);
-    animationFrameId = requestAnimationFrame(animate);
-    controls.update();
-    renderer.render(scene, camera);
-}
-
-async function initRenderer() {
-    if (scene.userData.use_webgpu) {
-        await renderer.init();
-    }
-    animate();
-}

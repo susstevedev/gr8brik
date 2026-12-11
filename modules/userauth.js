@@ -14,17 +14,17 @@ class UserAuth {
         })
         .then(res => res.json())
         .then(response => {
-            if (response.success) {
+            if (response.success && response.user) {
                 this.field.innerHTML = null;
 
                 const name = document.createElement('span');
-                name.innerText = response.user;
+                name.innerText = response.user.name;
                 name.style.paddingRight = "10px";
 
                 this.field.appendChild(name);
                 this.field.setAttribute("href", this.URL + "/acc/creations");
 
-                if (response.alert != null && response.alert != undefined && response.alert != 0) {
+                if (response.user.alert != null && response.user.alert != undefined && response.user.alert != 0) {
                     const notification = document.createElement('span');
                     notification.innerText = response.alert;
                     notification.classList.add('user-notif-count');
@@ -33,7 +33,7 @@ class UserAuth {
                 }
 
                 this.currentUser(response);
-                tooltip('Logged in as ' + response.user);
+                tooltip('Logged in as ' + response.user.name);
             } else {
                 console.error("An error occured while authenticating: " + response.error);
                 document.getElementById("username-field").innerHTML = "Login";
@@ -83,10 +83,10 @@ class UserAuth {
         this.loggedin = true;
 
         this.currentUserObj = {
-            'userid': response.id,
-            'username': response.user,
-            'picture': this.URL + response.pfp,
-            'verified': response.is_verified,
+            'userid': response.user.id,
+            'username': response.user.name,
+            'picture': response.user.picture,
+            'verified': response.user.is_verified,
         }
     }
 
@@ -99,7 +99,7 @@ class UserAuth {
     }
 
     ui_login(response) {
-        let yams = {
+        let sels = {
             'container': document.querySelector('#settings-account-auth'),
             'logout': document.querySelector('#settings-account-loggedout'),
             'username': document.querySelector('#settings-account-auth .username'),
@@ -108,42 +108,44 @@ class UserAuth {
             'stats': document.querySelector('#settings-account-auth .stats'),
             'statsFollowing': document.querySelector('#settings-account-auth .stats .following .stat'),
             'statsFollowers': document.querySelector('#settings-account-auth .stats .followers .stat'),
+            'statsCreations': document.querySelector('#settings-account-auth .stats .creations .stat'),
             'notVerified': document.querySelector('#settings-account-auth .notverified'),
         };
 
-        yams.container.style.display = 'block';
+        sels.container.style.display = 'block';
 
-        if (response && !response.error && response.success) {
-            yams.logout.style.display = 'none';
+        if (response && !response.error && response.success && response.user) {
+            sels.logout.style.display = 'none';
 
-            if (response.user) {
-                yams.username.textContent = response.user;
-                yams.username.style.display = 'block';
+            if (response.user.name) {
+                sels.username.textContent = response.user.name;
+                sels.username.style.display = 'block';
             }
 
-            if (response.pfp) {
-                yams.pfpImg.src = this.URL + response.pfp;
-                yams.pfp.style.display = 'block';
+            if (response.user.picture_small) {
+                sels.pfpImg.src = response.user.picture_small;
+                sels.pfp.style.display = 'block';
             }
 
-            if(response.stats && response.stats.following && response.stats.followers) {
-                yams.stats.style.display = 'block';
-                yams.statsFollowing.innerText = response.stats.following;
-                yams.statsFollowers.innerText = response.stats.followers;
+            if(response.user.stats) {
+                sels.stats.style.display = 'block';
+                sels.statsFollowing.innerText = response.user.stats?.following || 0;
+                sels.statsFollowers.innerText = response.user.stats?.followers || 0;
+                sels.statsCreations.innerText = response.user.stats?.creations || 0;
             }
 
-            if(response.is_verified !== true) {
-                yams.notVerified.style.display = 'block';
+            if(response.user.is_verified !== true) {
+                sels.notVerified.style.display = 'block';
             }
         } else {
-            yams.pfp.style.display = 'none';
-            yams.username.style.display = 'none';
-            yams.stats.style.display = 'none';
-            yams.notVerified.style.display = 'none';
+            sels.pfp.style.display = 'none';
+            sels.username.style.display = 'none';
+            sels.stats.style.display = 'none';
+            sels.notVerified.style.display = 'none';
 
-            yams.logout.style.display = 'block';
-            yams.logout.querySelector('.message').textContent = 'Logged out';
-            yams.logout.querySelector('.text').innerHTML = `Log in to an account to save creations to node <a href="${this.URL}"><b>${this.URL}</b></a>`;
+            sels.logout.style.display = 'block';
+            sels.logout.querySelector('.message').textContent = 'Logged out';
+            sels.logout.querySelector('.text').innerHTML = `Log in to an account to save creations to node <a href="${this.URL}"><b>${this.URL}</b></a>`;
         }
     }
 }

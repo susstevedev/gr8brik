@@ -57,12 +57,12 @@ SOFTWARE.
   <div id="top-container" class="ui-canbe-trans">
     <span id="link-home"><img src="img/logo.png" id="logo-img" /><a href="https://gr8brik.rf.gd/" target="_blank"><span>&nbsp;Gr8Brik&nbsp;</span></a><span class="tag">Beta</span></span>
     <span class="menu-main">
-      <button class="menu-item" id="menu-file"><i class="fa fa-hdd-o" aria-hidden="true"></i>Saving</button>
-      <button class="menu-item" id="menu-edit"><i class="fa fa-clipboard" aria-hidden="true"></i>Tools</button>
+      <button class="menu-item" id="menu-file"><i class="fa fa-hdd-o" aria-hidden="true"></i><span class="text">Saving</span></button>
+      <button class="menu-item" id="menu-edit"><i class="fa fa-clipboard" aria-hidden="true"></i><span class="text">Tools</span></button>
       <button class="menu-item" id="undo-action"><i class="fa fa-undo" aria-hidden="true"></i></button>
       <button class="menu-item" id="redo-action"><i class="fa fa-repeat" aria-hidden="true"></i></button>
-      <button class="menu-item" id="settings-popup-open"><i class="fa fa-sliders" aria-hidden="true"></i>Settings</button>
-      <button class="menu-item" id="menu-help"><i class="fa fa-question-circle-o" aria-hidden="true"></i>Help</button>
+      <button class="menu-item" id="settings-popup-open"><i class="fa fa-sliders" aria-hidden="true"></i><span class="text">Settings</span></button>
+      <button class="menu-item" id="menu-help"><i class="fa fa-question-circle-o" aria-hidden="true"></i><span class="text">Help</span></button>
     </span>
     <span class="dropdown-main">
       <span class="dropdown-element" id="dropdown-file">
@@ -98,47 +98,48 @@ SOFTWARE.
     <button class="nav-arrow btn-alt" id="nav-cam-reset"><i class="fa fa-refresh" aria-hidden="true"></i></button>
   </div>
 
-  <div id="left-container" class="nano-scroll ui-canbe-trans">
-    <p style="height: 2vh;"></p>
+  <div id="left-container-parent">
+	  <div id="left-container" class="nano-scroll ui-canbe-trans">
+		<p style="height: 2vh;"></p>
 
-    <span>Color</span><br />
-    <div id="color-picker"></div><br />
-    <div id="color-picker-list"></div>
+		<span>Color</span><br />
+		<div id="color-picker"></div><br />
+		<div id="color-picker-list"></div>
 
 		<span class="sub">Selected layer</span><br />
-    <select id="map-selector"></select>
+		<select id="map-selector"></select>
 		<input type="number" title="Most textured parts have more than three layers." id="selected-map" min="0" max="50" step="1" value="0" style="display: none;"><br />
-	   
-		<input type="checkbox" id="trans-block" name="trans-block" value="Transparent">
-		<label class="sub" for="trans-block">Transparent</label><hr />
-		
+
 		<span id="obj-colors"></span>
 
-    <span>Filter</span><br />
+		<span>Filter</span><br />
 
-    <select id="part-type-filter" style="display: inline-block;">
-    </select><br /><br />
+		<select id="part-type-filter" style="display: inline-block;">
+		</select><br /><br />
 
-    <input type="text" id="search-parts" placeholder="Search parts (current category only)..." /><span>&nbsp;</span><button id="search-submit" class="btn">Go</button><hr />
-    
-    <button data-tabbtnid="tab1" id="tab1" class="tab-button">Parts list</button>
-    <button data-tabbtnid="tab2" id="tab2" class="tab-button">Parts in scene</button><br /><br />
-    
-	  <input type="file" id="cre-import" accept=".json,.gr8" style="display: none;"><input type="file" id="cre-import-legacy" accept=".json,.gr8" style="display: none;"><input type="file" id="cre-import-gr8z" accept=".zip,.gr8z" style="display: none;"><input type="file" id="cre-import-three" accept=".json" style="display: none;"><input type="file" id="cre-import-ldr" accept=".ldr,.dat,.mpd" style="display: none;">
-	  <span id="cre-export" style="display: none;"></span><span id="cre-export-gr8" style="display: none;"></span><span id="cre-export-gr8z" style="display: none;"></span><span id="cre-export-ldd" style="display: none;"></span><span id="selected-object-export-three" style="display: none;"></span><span id="cre-export-three" style="display: none;"></span>
+		<input type="text" id="search-parts" placeholder="Search parts (current category only)..." /><span>&nbsp;</span><button id="search-submit" class="btn">Go</button><hr />
+		
+		<button data-tabbtnid="tab1" id="tab1" class="tab-button">Add</button>
+		<button data-tabbtnid="tab2" id="tab2" class="tab-button">Scene Graph</button><br /><br />
 
-    <span id="select-block">
-      <i id='cutespinny' class='fa fa-refresh fa-spin fa-lg' aria-hidden='true'></i>
-    </span>
+		  <input type="file" id="cre-import" accept=".json,.gr8" style="display: none;"><input type="file" id="cre-import-legacy" accept=".json,.gr8" style="display: none;"><input type="file" id="cre-import-gr8z" accept=".zip,.gr8z" style="display: none;"><input type="file" id="cre-import-three" accept=".json" style="display: none;"><input type="file" id="cre-import-ldr" accept=".ldr,.dat,.mpd" style="display: none;">
+		  <span id="cre-export" style="display: none;"></span><span id="cre-export-gr8" style="display: none;"></span><span id="cre-export-gr8z" style="display: none;"></span><span id="cre-export-ldd" style="display: none;"></span><span id="selected-object-export-three" style="display: none;"></span><span id="cre-export-three" style="display: none;"></span>
 
-    <ul id="block-list">
-      <i id="block-list-no-parts">No parts added yet...</i>
-    </ul>
-  </div>
+		<span id="select-block">
+		  <i id='cutespinny' class='fa fa-refresh fa-spin fa-lg' aria-hidden='true'></i>
+		</span>
 
-  <button id="left-container-toggle" class="ui-canbe-trans" title="Hide left siderbar">
-		<i class="fa fa-arrow-right" aria-hidden="true"></i>
-	</button>
+		<ul id="block-list">
+		  <i id="block-list-no-parts">No parts added yet...</i>
+		</ul>
+	  </div>
+
+	  <button id="left-container-toggle" class="ui-canbe-trans" title="Hide left siderbar">
+        <i class="fa fa-arrow-right" aria-hidden="true"></i>
+	  </button>
+	</div>
+
+  <div id="scene" class="scene"></div>
 
   <div id="ui-loading-file" class="ui-loading-file ui-canbe-trans">
     <p>Loading creation...</p>
@@ -147,7 +148,7 @@ SOFTWARE.
 
   <div class="ui-popup-contain ui-canbe-trans" id="welcome-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: #fff;">Welcome to Gr8brik</span></h3>
+    <h3>Welcome to Gr8brik</h3>
 
     <div id="github-help-me">
       <h4>Hey! Are you a Javascript/ThreeJS developer?</h4>
@@ -170,7 +171,7 @@ SOFTWARE.
 
   <div class="ui-popup-contain ui-canbe-trans" id="help-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: var(--ui-text-color);;">Help</span></h3>
+    <h3><span style="color: var(--ui-text-color);">Help</span></h3>
     <div id="dev-help-popup-form">
       <b><span style="color: var(--ui-text-color);"><i class="fa fa-keyboard-o" aria-hidden="true"></i>&nbsp;Keyboard shortcuts</span></b>
       <div id="keyboard-shortcuts">
@@ -208,7 +209,7 @@ SOFTWARE.
 
   <div class="ui-popup-contain ui-canbe-trans" id="login-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: var(--ui-text-color);;">Login</span></h3>
+    <h3><span style="color: var(--ui-text-color);">Login</span></h3>
     <div id="dev-login-popup-form">
       <p><input type="text" name="mail" placeholder="Email or username"></p>
       <p><input type="password" name="pwd" placeholder="Password"></p>
@@ -224,8 +225,9 @@ SOFTWARE.
 
   <div class="ui-popup-contain ui-canbe-trans" id="save-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: #fff;">Save Creation</span></h3>
+    <h3>Save Creation</h3>
     <div id="save-popup-form">
+      <p><div class="form-error"></div></p>
       <p><input type="text" name="name" placeholder="Name"></p>
       <p><textarea name="desc" rows="4" cols="32" placeholder="Description"></textarea></p>
       <div>
@@ -251,7 +253,7 @@ SOFTWARE.
   <div class="ui-popup-contain ui-canbe-trans" id="just-have-saved-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
     <form>
-      <h3><span id="name" style="color: #fff;">Creation</span></h3>
+      <h3><span id="name">Creation</span></h3>
       <p><b id="success-message"></b></p>
       <p>View it <a id="link-view" href="">here</a>. You can change more settings, like opening public modeler access, from <a id="link-edit" href="">this link</a>.</p>
       <p><a href="/acc/creations">My creations</a> • <a id="link-profile" href="">My profile</a></p>
@@ -294,7 +296,7 @@ SOFTWARE.
   
   <div class="ui-popup-contain ui-canbe-trans" id="import-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: #fff;">Import Model</span></h3>
+    <h3>Import Model</h3>
     <div id="import-popup-form">
 		<select id="import-format" style="display: inline-block;" onclick="if(document.querySelector('option[value=cloud2]').selected) { document.getElementById('import-url').style.display='block' } else { document.getElementById('import-url').style.display='none' }">
       <option value="cloud" selected>From account</option>
@@ -313,7 +315,7 @@ SOFTWARE.
   
   <div class="ui-popup-contain ui-canbe-trans" id="export-popup">
     <button class="btn-alt" style="float: right; top: 0;">&#10006;</button>
-    <h3><span style="color: #fff;">Export Model</span></h3>
+    <h3>Export Model</h3>
     <div id="export-popup-form">
 		<select id="export-format" style="display: inline-block;">
 
@@ -364,6 +366,8 @@ SOFTWARE.
           <span class="followers"><b class="stat"></b> followers</span>
           <span> • </span>
           <span class="following"><b class="stat"></b> following</span>
+          <span> • </span>
+          <span class="creations"><b class="stat"></b> creations</span>
         </span>
         <span class="notverified">Account not verified, please check your inbox (or spam folder) for an email that contains a link to activate your account.</span>
       </div>
