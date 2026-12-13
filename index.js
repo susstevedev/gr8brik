@@ -44,7 +44,7 @@ window.addEventListener('beforeunload', function (e) {
 // new imports
 import { Experience, THREE, SetManager } from "./modules/appInit.js";
 import { updateSceneData } from "./modules/updatescenedata.js";
-import { applyTransparent, applyHdri } from "./modules/uiExports.js";
+import { applyTransparent, applyHdri, applyDark } from "./modules/uiExports.js";
 import { metadata } from "./modules/metadata.js";
 import { AppStatus } from "./modules/appStatus.js";
 import { tooltip, tooltipAlert } from './modules/tooltip.js';
@@ -60,6 +60,7 @@ import { grid_lines, imagePlane, planeTexture, GridClass, snapToGrid } from './m
 import { UserAuth, fromCloud } from './modules/userauth.js';
 import { autosave, read_autosave, clear_autosave } from "./modules/autosave.js";
 import { deletePart, getPartByUUID } from './modules/partMutations.js';
+import { Cache } from './modules/cache.js';
 
 window.metadata = metadata, window.settings = settings, window.defaults = defaults;
 
@@ -199,7 +200,7 @@ document.getElementById("search-submit").addEventListener("click", function (eve
 });
 
 // add a new part
-document.getElementById("select-block").addEventListener("click", function (e) {
+document.getElementById("part-library").addEventListener("click", function (e) {
     if(AppStatus.get() !== AppStatus.EDIT) {
         return;
     }
@@ -236,7 +237,7 @@ document.getElementById("select-block").addEventListener("click", function (e) {
 });
 
 // list for items that are already in the scene
-document.querySelector("#block-list").addEventListener("click", function (e) {
+document.querySelector("#scene-graph").addEventListener("click", function (e) {
     if (e.target.matches(".scene-block-item")) {
         const id = e.target.getAttribute("data-id");
         const obj = GlobalEnv.scene.getObjectByProperty('uuid', id);
@@ -252,11 +253,6 @@ document.querySelector("#block-list").addEventListener("click", function (e) {
 document.getElementById("download-json").addEventListener("click", function () {
     if (multiSelectedObject) {
         selector.clearSelection();
-    }
-
-    if (selectedObject) {
-        GlobalEnv.transformControls.detach(selectedObject);
-        selectedObject = null;
     }
 
     const sceneJSON = generateSceneJSON();
@@ -481,7 +477,7 @@ document.getElementById("part-type-filter").addEventListener("change", function 
 
 document.getElementById("clear-scene").addEventListener("click", function () {
     if (confirm("Are you sure you want to proceed? Doing so will clear your current scene.")) {
-        wipe_scene();
+        GlobalEnv.wipe_scene();
     };
 });
 
@@ -509,11 +505,6 @@ document.getElementById("make-group").addEventListener("click", function () {
     }
 });
 
-document.getElementById("selected-map").addEventListener("input", function () {
-    console.log(`Selected material number is ${this.value}`);
-    selectedMap = this.value;
-});
-
 document.getElementById("delete-block").addEventListener("click", function () {
     deletePart(getPartByUUID());
 });
@@ -532,8 +523,8 @@ document.getElementById("takeScreenshot").addEventListener("click", function () 
 document.querySelectorAll('.nav-arrow').forEach(btn => {
     btn.addEventListener('click', (event) => {
         let direction = event.currentTarget.id;
-        let azimuth = controls.getAzimuthalAngle();
-        let polar = controls.getPolarAngle();
+        let azimuth = GlobalEnv.controls.getAzimuthalAngle();
+        let polar = GlobalEnv.controls.getPolarAngle();
         let step = 0.15;
 
         if (direction === 'nav-left') {
@@ -545,7 +536,7 @@ document.querySelectorAll('.nav-arrow').forEach(btn => {
         } else if (direction === 'nav-down') {
             setcamangle(azimuth, polar + step);
         } else if (direction === 'nav-cam-reset') {
-            controls.reset();
+            GlobalEnv.controls.reset();
         } else {
             console.warn('invalid angle');
         }
@@ -554,11 +545,13 @@ document.querySelectorAll('.nav-arrow').forEach(btn => {
 });
 
 function setcamangle(anglehor, anglever) {
+    let controls = new Experience().controls;
+    let camera = new Experience().camera;
     let target = controls.target;
 
-    let dx = GlobalEnv.camera.position.x - target.x;
-    let dy = GlobalEnv.camera.position.y - target.y;
-    let dz = GlobalEnv.camera.position.z - target.z;
+    let dx = camera.position.x - target.x;
+    let dy = camera.position.y - target.y;
+    let dz = camera.position.z - target.z;
 
     let radius = Math.sqrt(dx * dx + dy * dy + dz * dz);
     let clampedpolar = Math.max(0.01, Math.min(Math.PI - 0.01, anglever));
@@ -567,7 +560,7 @@ function setcamangle(anglehor, anglever) {
     let ny = target.y + radius * Math.cos(clampedpolar);
     let nz = target.z + radius * Math.sin(clampedpolar) * Math.cos(anglehor);
 
-    GlobalEnv.camera.position.set(nx, ny, nz);
+    camera.position.set(nx, ny, nz);
     controls.update();
 }
 
@@ -635,7 +628,7 @@ function loadJSONFromCloud(model, open = true) {
                 let modelLegacy = data.legacy;
 
                 if(open === true) {
-                    wipe_scene();
+                    GlobalEnv.wipe_scene();
                     params.set("creId", model);
                     window.history.pushState(null, '', window.location.pathname + '?' + params.toString());
                     if(data.camera) {
@@ -710,14 +703,7 @@ document.getElementById("cre-import-ldr").addEventListener("change", function (e
     reader.onload = function (e) {
         try {
             if (show_import_animation === true) {
-                let loading_manager_ldr = new THREE.LoadingManager();
-
-                loading_manager_ldr.onProgress = function(url, loaded, total) {
-                    let progress = Math.round((loaded / total) * 100);
-                    document.getElementById('ui-loading-file-percentile').textContent = `Asset ${loaded} / ${total} - ${progress}%`;
-                }
-
-                window.ldraw_loader.manager = loading_manager_ldr;
+                modal.managerInit();
             }
 
             window.ldraw_loader.parse(e.target.result, async function (creation) {
@@ -787,6 +773,17 @@ class importModal {
         document.getElementById('ui-loading-file-percentile').textContent = '0%';
     }
 
+    managerInit() {
+        let loading_manager_ldr = new THREE.LoadingManager();
+
+        loading_manager_ldr.onProgress = function(url, loaded, total) {
+            let progress = Math.round((loaded / total) * 100);
+            document.getElementById('ui-loading-file-percentile').textContent = `Asset ${loaded} / ${total} - ${progress}%`;
+        }
+
+        window.ldraw_loader.manager = loading_manager_ldr;
+    }
+
     hide() {
         document.getElementById('ui-loading-file-percentile').textContent = null;
         document.getElementById('scene').classList.remove('hidden');
@@ -807,14 +804,7 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
 
     if (show_import_animation === true) {
         modal.show();
-        let loading_manager_ldr = new THREE.LoadingManager();
-
-        loading_manager_ldr.onProgress = function(url, loaded, total) {
-            let progress = Math.round((loaded / total) * 100);
-            document.getElementById('ui-loading-file-percentile').textContent = `Asset ${loaded} / ${total} - ${progress}%`;
-        }
-
-        window.ldraw_loader.manager = loading_manager_ldr;
+        modal.managerInit();
     }
 
     //legacy gr8brik colors
@@ -849,14 +839,16 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
     };
 
     let modelName = data?.metadata?.name || "Unnamed project";
+
     for (const block of data.blocks) {
         partPosition = block.position;
         partRotation = block.rotation;
         partMatrixWorld = null;
-        let partMaterials;
         let objname = block?.id || block?.ldraw;
 
-        if (block.matrixw && Array.isArray(block.matrixw.elements)) {
+        if (block.matrixw && Array.isArray(block.matrixw)) {
+            block.matrixw = new THREE.Matrix4().fromArray(block.matrixw);
+        } else if (block.matrixw && Array.isArray(block.matrixw.elements)) {
             block.matrixw = new THREE.Matrix4().fromArray(block.matrixw.elements);
         } else if (partPosition && partRotation) {
             const position = new THREE.Vector3(partPosition.x, partPosition.y, partPosition.z);
@@ -867,11 +859,28 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
 
             block.matrixw = new THREE.Matrix4().compose(position, quaternion, scale);
         } else {
-            throw new Error('Object ' + objname + ' is missing elements: matrixw.elements (can also use traditional block.position and block.rotation');
+            throw new Error('Object ' + objname + ' is missing elements: matrixw or matrixw.elements (can also use traditional block.position and block.rotation');
         }
 
-        if (block.materials && Array.isArray(block.materials)) {
-            partMaterials = block.materials;
+        if (Array.isArray(data.materials)) {
+            block.materials = block.materials.map((matIdx, layerIdx) => {
+                const mat = data.materials[matIdx];
+                if (!mat) {
+                    throw new Error(`Object ${objname} references missing material index: ${matIdx}`);
+                }
+
+                return {
+                    id: layerIdx || objname,
+                    name: mat.name,
+                    obj: objname,
+                    colorcode: mat.colorcode ?? 0,
+                    textureID: mat.textureID ?? null,
+                    textureObj: mat.textureObj ?? null,
+                    opacity: mat.opacity
+                };
+            });
+        } else if (Array.isArray(block.materials) && block.materials.length > 0 && typeof block.materials[0] === 'object') {
+            block.materials = block.materials;
         } else if (block.color) {
             let colorhex = String(block.color).toUpperCase().trim();
             let colorcode = 0;
@@ -882,10 +891,10 @@ async function loadSceneFromJSON(data, show_import_animation = true) {
 
             block.materials = [
                 {
-                    'id': objname,
-                    'color': "#" + block.color,
-                    'colorcode': String(colorcode),
-                    'texturedata': null
+                    id: objname,
+                    color: "#" + block.color,
+                    colorcode: String(colorcode),
+                    texturedata: null
                 }
             ];
         } else {
@@ -923,6 +932,7 @@ async function loadLegacyJSON(data) {
     let modal = new importModal();
     if (show_import_animation === true) {
         modal.show();
+        modal.managerInit();
     }
 
     //legacy LEGACY colors (like, really old)
@@ -1052,11 +1062,6 @@ document.getElementById("cre-import-three").addEventListener("change", function 
             let loader = new THREE.ObjectLoader();
 
             let object;
-
-            if (selectedObject) {
-                GlobalEnv.transformControls.detach(selectedObject);
-                selectedObject = null;
-            }
 
             if (multiSelectedObject) {
                 selector.clearSelection();
@@ -1233,20 +1238,13 @@ document.getElementById("darkmode-enable").addEventListener("change", function (
     const enabled = this.checked;
     GlobalEnv.scene.userData.darkmode = enabled;
 
-    if (enabled == true) {
+    if (enabled) {
         document.cookie = "mode=dark; max-age=315360000; path=/";
-
-        document.body.classList.add("dark");
-        document.getElementById("darkmode-enable").setAttribute('checked', 'true');
     } else {
         document.cookie = "mode=light; max-age=315360000; path=/";
-
-        if (document.body.classList.contains("dark")) {
-            document.body.classList.remove("dark");
-            document.getElementById("darkmode-enable").setAttribute('checked', 'false');
-        }
     }
 
+    applyDark();
     GlobalEnv.scene.updateMatrixWorld(true);
     saveSettings();
 });
@@ -1354,7 +1352,6 @@ function changeBlockColor(color) {
                     });
                 }
 
-                document.querySelector('#selected-map').value = targetIdx;
                 selectedMap = null;
 
                 //single material
@@ -1473,7 +1470,8 @@ class PartManager {
             selector.clearSelection();
         }
 
-        let text = await this.getpart(part);
+        let cache = new Cache(ldraw_path);
+        let text = await cache.get(serialize_part_name(part));
 
         window.ldraw_loader.parse(text, (loadedGroup) => {
             loadedGroup.userData.fileName = part;
@@ -1774,34 +1772,6 @@ class PartManager {
             obj.userData.textureID = decal.id;
             obj.attach(decal_mesh);
         });
-    }
-
-    cachepart(name, text) {
-        try {
-            localStorage.setItem(`part_${name}`, text);
-            return;
-        } catch (error) {
-            console.error(error);
-            return;
-        }
-    }
-
-    async getpart(name) {
-        let part = localStorage.getItem(`part_${name}`);
-
-        if (part !== null) {
-            return part;
-        } else {
-            let fileLoader = new THREE.FileLoader();
-            try {
-                let text = await fileLoader.loadAsync(`${ldraw_path}actual/parts/${name}`);
-                this.cachepart(name, text);
-                return text;
-            } catch (error) {
-                console.error("Failed to load part file:", error);
-                return null;
-            }
-        }
     }
 
     createMaterial(partColor) {
@@ -2111,7 +2081,7 @@ function duplicatePart() {
     return clone;
 }
 
-function generateSceneJSON(legacy = false) {
+/*function generateSceneJSON(legacy = false) {
     const scenedata_name = document.querySelector("#save-popup input[name='name']").value.trim();
     const scenedata_desc = document.querySelector("#save-popup textarea[name='desc']").value.trim();
 
@@ -2246,77 +2216,144 @@ function generateSceneJSON(legacy = false) {
     });
 
     return JSON.stringify(sceneData);
+}*/
+
+/**
+ * Seralized scene into Gr8brik format json
+ * @param {boolean} legacy 
+ * @returns JSON
+ */
+function generateSceneJSON(legacy = false) {
+    const env = new Experience();
+    const name = document.querySelector("#save-popup input[name='name']").value.trim();
+    const desc = document.querySelector("#save-popup textarea[name='desc']").value.trim();
+
+    let sceneData = {
+        metadata: {
+            generator: 'Gr8brik',
+            file_version: '1.2.1.5',
+            modeler_version: window.version,
+            name: name || "Unnamed project",
+            description: desc || null
+        },
+        camera: {
+            'x': Math.round(env.camera.position.x),
+            'y': Math.round(env.camera.position.y),
+            'z': Math.round(env.camera.position.z)
+        },
+        blocks: [],
+        materials: [],
+    };
+
+    let matMap = new Map();
+    function getMatIndex(mat, child) {
+        let opacity = +(mat.opacity ? mat.opacity : 1.0).toFixed(2);
+        let colorcode = mat.userData?.colorcode || 0;
+        let textureID = child.userData?.textureID || null;
+        let textureObj = child.userData?.textureObj?.part || null;
+        let name = mat.name || "";
+        let signature = `${name}|${colorcode}|${opacity}|${textureID}|${textureObj}`;
+
+        if (!matMap.has(signature)) {
+            let index = sceneData.materials.length;
+            matMap.set(signature, index);
+
+            sceneData.materials.push({
+                id: index,
+                name,
+                colorcode,
+                textureID,
+                textureObj,
+                opacity,
+            });
+        }
+
+        return matMap.get(signature);
+    }
+
+    GlobalEnv.scene.traverse(function (child) {
+        if (child.isMesh && !child.isLineSegments && child.userData && !child.userData.ldr_line && child.userData.isBlock && child.userData.ldraw) {
+            const mesh_child = child;
+            const pos = new THREE.Vector3();
+            const rot = new THREE.Quaternion();
+            const scale = new THREE.Vector3();
+            const euler = new THREE.Euler();
+
+            mesh_child.updateMatrixWorld(true);
+            mesh_child.getWorldPosition(pos);
+            mesh_child.getWorldQuaternion(rot);
+            mesh_child.getWorldScale(scale);
+            euler.setFromQuaternion(rot);
+
+            let mesh_color;
+            let mesh_opacity;
+            let mesh_texturedata;
+            let mesh_materials; // index (number) or array of indices (number[])
+
+            if (Array.isArray(mesh_child.material)) {
+                let primary = mesh_child.material[1] || mesh_child.material[0];
+                mesh_color = primary.color.getHexString().toLowerCase();
+
+                if (primary.transparent) {
+                    let opa_num = primary.opacity ?? 1.0;
+                    mesh_opacity = +opa_num.toFixed(2);
+                }
+
+                if (primary.map) {
+                    mesh_texturedata = mesh_child.userData.textureData;
+                }
+
+                mesh_materials = mesh_child.material.map(mat => getMatIndex(mat, mesh_child));
+            } else {
+                mesh_color = mesh_child.material.color.getHexString().toLowerCase();
+
+                if (mesh_child.material.transparent) {
+                    let opa_num = mesh_child.material.opacity ?? 1.0;
+                    mesh_opacity = +opa_num.toFixed(2);
+                }
+
+                if (mesh_child.material.map) {
+                    mesh_texturedata = mesh_child.userData.textureData;
+                }
+
+                mesh_materials = [getMatIndex(mesh_child.material, mesh_child)];
+            }
+
+            let data = {
+                id: mesh_child.userData.id || mesh_child.uuid,
+                ldraw: mesh_child.userData.ldraw.replace("parts/", ""),
+                matrixw: clean_matrix(mesh_child.matrixWorld.elements),
+                materials: mesh_materials,
+            };
+
+            if (legacy) {
+                data.position = {
+                    x: Math.round(pos.x),
+                    y: Math.round(pos.y),
+                    z: Math.round(pos.z)
+                };
+
+                data.rotation = {
+                    x: Math.round(euler.x),
+                    y: Math.round(euler.y),
+                    z: Math.round(euler.z)
+                };
+
+                data.color = mesh_color;
+                data.texturedata = mesh_texturedata || null;
+                data.opacity = mesh_opacity || "1.0";
+            }
+
+            sceneData.blocks.push(data);
+        }
+    });
+
+    return JSON.stringify(sceneData);
 }
 window.generateSceneJSON = generateSceneJSON;
 
 // clears all scene content and restores defaults
-function wipe_scene() {
-    if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-    }
-
-    if(multiSelectedObject) {
-        selector.clearSelection();
-    }
-
-    if(selectedObject) {
-        selectedObject = null;
-    }
-
-    let grid_class = new GridClass(THREE);
-    grid_class.remove();
-
-    const meshes = [];
-    GlobalEnv.scene.traverse(function (obj) {
-        if (obj.isMesh) {
-            meshes.push(obj);
-        }
-    });
-
-    meshes.forEach(function (obj) {
-        if (obj.geometry) {
-            obj.geometry.dispose();
-        }
-
-        if (obj.material) {
-            if (Array.isArray(obj.material)) {
-                obj.material.forEach(function (mat) {
-                    mat.dispose();
-                });
-            } else {
-                obj.material.dispose();
-            }
-        }
-    });
-
-    if (blockGroups && blockGroups.length > 0) {
-        blockGroups.forEach(function (g) {
-            g.traverse(function (child) {
-                if (child.geometry) {
-                    child.geometry.dispose();
-                }
-
-                if (child.material) {
-                    if (Array.isArray(child.material)) {
-                        child.material.forEach(function (mat) {
-                            mat.dispose();
-                        });
-                    } else {
-                        child.material.dispose();
-                    }
-                }
-            });
-        });
-    }
-
-    GlobalEnv.scene.updateMatrixWorld(true);
-    window.history.pushState(null, '', window.location.pathname);
-
-    GlobalEnv.scene.clear();
-    new Experience();
-    window.scenegraph.updategraph();
-}
-window.wipe_scene = wipe_scene;
+window.wipe_scene = GlobalEnv.wipe_scene;
 
 //cleans matrixes to save file output size
 function clean_matrix(elm, precision = 4) {
@@ -2446,7 +2483,6 @@ class SelectorClass {
     updateSelection() {
         if (multiSelectedObject.size === 0) {
             GlobalEnv.transformControls.detach();
-            selectedObject = null;
             return;
         }
 
@@ -2493,7 +2529,6 @@ class SelectorClass {
         });
 
         GlobalEnv.transformControls.attach(selectionGroup);
-        selectedObject = selectionGroup;
 
         updateSceneData(GlobalEnv.scene, blockGroups);
         updatecolorelement();
@@ -2527,7 +2562,6 @@ class SelectorClass {
             this.updateSelection();
         } else {
             GlobalEnv.transformControls.detach();
-            selectedObject = null;
         }
 
         updateSceneData(GlobalEnv.scene, blockGroups);
@@ -2550,6 +2584,7 @@ function highlight(obj) {
             mat.userData = mat.userData || {};
             mat.userData.isHighlighted = true;
             mat.emissive.set(0x333333);
+            mat.emissiveIntensity = 2;
         }
     });
 }
@@ -2561,6 +2596,7 @@ function unhighlight(obj) {
             mat.userData = mat.userData || {};
             mat.userData.isHighlighted = false;
             mat.emissive.set(0x000000);
+            mat.emissiveIntensity = null;
         }
     });
 }

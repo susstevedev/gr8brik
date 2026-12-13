@@ -33,6 +33,7 @@ class UserAuth {
                 }
 
                 this.currentUser(response);
+                this.loggedin = true;
                 tooltip('Logged in as ' + response.user.name);
             } else {
                 console.error("An error occured while authenticating: " + response.error);

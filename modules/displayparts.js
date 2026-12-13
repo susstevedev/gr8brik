@@ -7,7 +7,7 @@ class search_display_partui {
         this.sentinel = null;
         this.observer = null
         this.max_load_amount = 50;
-        this.select_block_contain = document.getElementById("select-block");
+        this.library_contain = document.getElementById("part-library");
         this.cutespinny = document.getElementById('cutespinny');
         this.current_index = 0;
         this.is_rendering = false;
@@ -54,7 +54,7 @@ class search_display_partui {
             this.max_load_amount = 50;
             this.current_index = 0;
 
-            let existingSpans = this.select_block_contain.querySelectorAll('span');
+            let existingSpans = this.library_contain.querySelectorAll('span');
             existingSpans.forEach(span => span.remove());
 
             this.prepare(displayed_parts);
@@ -73,7 +73,7 @@ class search_display_partui {
         this.sentinel = document.createElement('div');
         this.sentinel.id = 'scroll-sentinel';
         this.sentinel.style.height = '1px';
-        this.select_block_contain.appendChild(this.sentinel);
+        this.library_contain.appendChild(this.sentinel);
 
         this.observer = this.create_observer(displayed_parts);
         this.observer.observe(this.sentinel);
@@ -136,7 +136,7 @@ class search_display_partui {
                 <small class="ui-tooltip-text">${part.name}</small>
             `;
 
-            this.select_block_contain.insertBefore(span, this.sentinel);
+            this.library_contain.insertBefore(span, this.sentinel);
         }
 
         this.current_index = loadLimit;

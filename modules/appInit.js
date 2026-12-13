@@ -23,7 +23,7 @@ import { updateSceneData } from "./updatescenedata.js";
 import { deletePart, getPartByUUID, movePart } from './partMutations.js';
 
 let THREE_LD = { OrbitControls: OrbitControls, TransformControls: TransformControls, LDrawLoader: LDrawLoader, GLTFExporter: GLTFExporter, OBJExporter: OBJExporter, HDRLoader: HDRLoader, RGBELoader: HDRLoader, OBJExporter, OBJExporter };
-let THREE = { ...THREE_OG, ...THREE_LD }
+let THREE = { ...THREE_OG, ...THREE_LD };
 
 class Experience {
     constructor() {
@@ -64,11 +64,11 @@ class Experience {
         this.update_camera();
 
         // Lighting
-        this.ambient_lighting = new THREE.AmbientLight(0xdddddd, 1);
+        this.ambient_lighting = new THREE.AmbientLight(0xffffff, 1);
         this.scene.add(this.ambient_lighting);
 
         this.directional_lighting = new THREE.DirectionalLight(0xffffff, 2);
-        this.directional_lighting.position.set(250, 250, 250);
+        this.directional_lighting.position.set(250, 360, 250);
         this.scene.add(this.directional_lighting);
 
         this.transformControls = new THREE.TransformControls(this.camera, this.renderer.domElement);
@@ -341,6 +341,73 @@ class Experience {
         this.renderer.render(this.scene, this.camera);
 
         window.animationFrameId = requestAnimationFrame(this.animate);
+    }
+
+    // clears all scene content and restores defaults
+    wipe_scene() {
+        if (animationFrameId) {
+            cancelAnimationFrame(animationFrameId);
+        }
+    
+        if(multiSelectedObject) {
+            selector.clearSelection();
+        }
+    
+        let grid_class = new GridClass(THREE);
+        grid_class.remove();
+    
+        const meshes = [];
+        this.scene.traverse(function (obj) {
+            if (obj.isMesh) {
+                meshes.push(obj);
+            }
+        });
+    
+        meshes.forEach(function (obj) {
+            if (obj.geometry) {
+                obj.geometry.dispose();
+            }
+    
+            if (obj.material) {
+                if (Array.isArray(obj.material)) {
+                    obj.material.forEach(function (mat) {
+                        mat.dispose();
+                    });
+                } else {
+                    obj.material.dispose();
+                }
+            }
+        });
+    
+        if (window.blockGroups && window.blockGroups.length > 0) {
+            window.blockGroups.forEach(function (g) {
+                g.traverse(function (child) {
+                    if (child.geometry) {
+                        child.geometry.dispose();
+                    }
+    
+                    if (child.material) {
+                        if (Array.isArray(child.material)) {
+                            child.material.forEach(function (mat) {
+                                mat.dispose();
+                            });
+                        } else {
+                            child.material.dispose();
+                        }
+                    }
+                });
+            });
+        }
+    
+        this.scene.updateMatrixWorld(true);
+        this.scene.clear();
+        document.getElementById('scene').removeChild(this.renderer.domElement);
+
+        this.INSTANCE = null;
+        this.create();
+
+        window.scenegraph.updategraph();
+        window.history.pushState(null, '', window.location.pathname);
     }
 
     ui_toggles(settings) {

@@ -5,6 +5,10 @@ import { tooltip } from './tooltip.js';
 import { updateSceneData } from "./updatescenedata.js";
 
 function deletePart(targetUUID) {
+    if(!confirm('Are you sure you want to remove this part from the scene?')) {
+        return;
+    }
+
     if (!targetUUID) {
         return;
     }
@@ -94,7 +98,7 @@ function getPartByUUID() {
 
     if (multiSelectedObject.size === 1) {
         obj = [...multiSelectedObject][0].uuid;
-    } else if (selectedObject === selectionGroup && selectionGroup.children.length === 1) {
+    } else if (selectionGroup.children.length === 1) {
         obj = selectionGroup.children[0].uuid;
     } else {
         return;

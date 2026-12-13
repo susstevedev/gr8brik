@@ -1,6 +1,7 @@
 import { Experience, THREE } from "./appInit.js";
 import { saveSettings } from "../settings.js";
 import { isDark } from './objectutils.js';
+import { GridClass } from './grid.js';
 
 function applyTransparent(ui_trans) {
     let exp = new Experience();
@@ -90,6 +91,10 @@ function applyDark() {
             document.getElementById("darkmode-enable").setAttribute('checked', 'false');
         }
     }
+
+    let grid_class = new GridClass(THREE);
+    grid_class.remove();
+    grid_class.create();
 }
 
 export { applyTransparent, applyHdri, applyDark };

@@ -65,7 +65,7 @@ class SceneGraph {
 
     updategraph() {
         const items = this.getitems();
-        const blockList = document.getElementById('block-list');
+        const blockList = document.getElementById('scene-graph');
         let partCount = 0;
 
         blockList.innerHTML = "";

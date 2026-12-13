@@ -45,6 +45,10 @@ select {
 
   optgroup {
     background-color: var(--ui-color) !important;
+    color: var(--ui-text-color) !important;
+    font-style: normal;
+    font-weight: normal;
+    border-radius: 0px;
   }
 }
 
@@ -55,6 +59,7 @@ select:hover {
 option {
   color: var(--ui-text-color) !important;
   background-color: var(--ui-color) !important;
+  border-radius: 0px;
 }
 
 kbd {
@@ -102,10 +107,10 @@ kbd {
 
 #left-container-parent {
 	display: flex;
-	gap: 2px;
+	gap: 5px;
 	position: fixed;
 	left: 0;
-	top: 0;
+	top: 5%;
 	width: 20%;
 	height: 100%;
 	transition: all 0.2s ease-in-out;
@@ -122,6 +127,7 @@ kbd {
   background: var(--ui-color);
   color: var(--ui-text-color);
   font-size: 20px;
+  width: 100%;
   padding: 5px;
   border: 2px rgba(0, 0, 0, 0.16) solid;
   overflow-y: scroll;
@@ -608,32 +614,27 @@ kbd {
 }
 
 .dropdown-element {
-  width: 250px !important;
+  width: 200px;
   position: static;
   display: none;
   background-color: var(--ui-color);
-  /*
-  background-color: transparent;
-  backdrop-filter: blur(15px);
-  -webkit-backdrop-filter: blur(15px);
-  */
   border: 1px var(--ui-anti-text) solid;
   color: var(--ui-text-color);
-  cursor: pointer;
+  cursor: default;
   font-size: 1em;
-  border-radius: 2px;
+  border-radius: 4px;
   box-shadow: rgba(30, 30, 30, 0.06) 0px 0px 4px 4px;
   animation: popin 0.3s ease-out;
 }
 
 .dropdown-item {
-  padding: 10px 10px 10px 10px;
+  padding: 5px 5px 5px 5px;
   transition: all 0.2s ease-in-out;
 }
 
 .dropdown-item:hover {
-  background-color: var(--ui-button-blue);
-  color: var(--ui-text-color);
+  background-color: var(--ui-color-darker);
+  opacity: 0.8;
 }
 
 .dropdown-main {
@@ -772,13 +773,13 @@ kbd {
   box-shadow: rgba(25, 25, 25, 0.06) 2px 2px 2px 2px;
 }
 
-#select-block {
+#part-library {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
 }
 
-#select-block span {
+#part-library span {
   margin-left: 5px;
   margin-bottom: 5px;
   color: var(--ui-text-color);
@@ -788,12 +789,12 @@ kbd {
   transition: all 0.2s ease-in-out;
 }
 
-#select-block span img {
+#part-library span img {
   transition: all 0.2s ease-in-out;
   width: 45px;
 }
 
-#select-block span:hover {
+#part-library span:hover {
   cursor: pointer;
   box-shadow: rgba(2, 2, 2, 0.06) 2px 2px 2px 2px;
   img {
@@ -801,11 +802,11 @@ kbd {
   }
 }
 
-#select-block span img {
+#part-library span img {
   background: transparent !important;
 }
 
-#block-list li {
+#scene-graph li {
   margin-left: 5px;
   padding-bottom: 5px;
   color: var(--ui-text-color);
@@ -817,19 +818,19 @@ kbd {
   cursor: pointer;
 }
 
-#block-list .nested {
+#scene-graph .nested {
   padding-left: 20px;
   border-left: 1px dashed #ccc;
   margin-top: 5px;
 }
 
-#block-list li:hover {
+#scene-graph li:hover {
   cursor: pointer;
   opacity: 0.8 !important;
   box-shadow: rgba(2, 2, 2, 0.06) 2px 2px 2px 2px;
 }
 
-#block-list {
+#scene-graph {
   display: none;
 }
 
@@ -1021,12 +1022,8 @@ kbd {
 }
 
 @media (max-width: 768px) {
-  #left-container {
-    top: 0;
-    height: 100%;
-    padding: 10px;
-    z-index: 1000;
-    width: 50%;
+  #left-container-parent {
+    width: 80%;
   }
 
   #save-popup {

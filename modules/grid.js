@@ -117,7 +117,7 @@ class GridClass {
         const material = new this.THREE.LineBasicMaterial({
             color: color,
             transparent: true,
-            opacity: 0.5
+            opacity: 0.25
         });
 
         grid_lines = new this.THREE.LineSegments(geometry, material);

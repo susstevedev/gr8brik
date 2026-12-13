@@ -244,10 +244,10 @@ function ui_event_listens() {
             let is1 = this.getAttribute('data-tabbtnid') === 'tab1';
             let search = document.getElementById("search-parts");
 
-            document.getElementById('select-block').style.display = is1 ? 'flex' :
+            document.getElementById('part-library').style.display = is1 ? 'flex' :
                 'none';
 
-            document.getElementById('block-list').style.display = is1 ? 'none' :
+            document.getElementById('scene-graph').style.display = is1 ? 'none' :
                 'block';
 
             search.readOnly = is1 ? false : true;
